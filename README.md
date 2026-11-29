@@ -29,6 +29,8 @@ To check whether analysis coverage is sufficient before relying on a later resul
 ./pan --repo . scan doctor
 ```
 
+For a coding agent's first query before editing, see [trace a function before editing](docs/inspect-a-repository.md#trace-a-function-before-editing). It includes a runnable Go example, a Pi prompt, and a follow-up for [HTTP changes across repositories](docs/inspect-a-repository.md#review-an-http-change-across-repositories).
+
 ## Use existing captures and tool reports
 
 `pan context pack INPUT` compacts a supported Repomix capture while retaining every captured path. `pan --format json review import <ast-grep|jscpd|scip> INPUT` imports existing structural matches, clone reports or native semantic indexes without executing their producers or reading embedded source paths. Both accept `-` for stdin and the global `--artifact` output option.

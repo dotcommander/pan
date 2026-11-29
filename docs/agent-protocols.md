@@ -51,5 +51,25 @@ One stdio or service request line is limited to 1 MiB. One operation is bounded 
 | Symptom | Cause | Solution | Prevention |
 | --- | --- | --- | --- |
 | A JSONL request receives `invalid_request` or `unsupported_schema`. | The line is malformed or its schema is not `pan.agent/v1`. | Compare the request with `agent schema`. | Treat the schema output as the protocol owner. |
-| A service request returns JSON-RPC `-32601`. | The method is not a supported `pan/*`, `map/*`, `symbol/*`, `file/*`, or `snapshot/*` method. | Select a documented method from the schema. | Do not infer methods from CLI command names. |
+| A service request returns JSON-RPC `-32601`. | The request names an unregistered service method. | Select a documented method from the schema. | Do not infer methods from CLI command names. |
 | A feedback request cannot write an outcome. | No `--outcomes` path was supplied, or the ledger write failed. | Supply an explicit local outcome path and handle the response. | Keep outcome recording opt-in. |
+
+## Find a caller and test before editing
+
+Send `review/trace` with an exact Go symbol name or a disambiguated selector.
+The compact response includes the target, the first caller and test with
+call-site evidence, an optional HTTP candidate, and coverage limits. This
+method captures current scoped source for each request.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"review/trace","params":{"selector":"ProcessPayment"}}' |
+  pan --repo ./payments agent serve --client ../checkout-web
+```
+
+Choose client roots with repeatable `--client` arguments when starting
+`agent serve`. Request parameters also accept an optional `intent` of
+up to 512 UTF-8 bytes after trimming. With an intent, the compact result includes
+`test_recommendation` with the source evidence and a suggested command when Pan
+can identify the Go package. An agent integration can offer `review/trace` when
+a developer asks which caller or test to inspect before changing a named Go
+declaration.

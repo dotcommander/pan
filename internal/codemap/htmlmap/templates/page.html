@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pan map · {{.Repository}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<a class="skip" href="#browser-heading">Skip to file and symbol browser</a>
+<header>
+<div class="masthead">
+<div>
+<h1>Repository map</h1>
+<p class="subhead">{{.Repository}} · Budget-selected evidence, not a complete inventory</p>
+</div>
+<ul class="chips" aria-label="Selection summary">
+<li class="chip {{if .Complete}}chip-ok{{else}}chip-warn{{end}}">{{if .Complete}}Analysis complete{{else}}Analysis incomplete{{end}}</li>
+<li class="chip">{{.Selection.SelectedFiles}} of {{.Selection.TotalFiles}} files</li>
+<li class="chip">{{.Selection.SelectedSymbols}} of {{.Selection.TotalSymbols}} symbols</li>
+<li class="chip">Budget {{.Budget}} tokens</li>
+{{if .Diagnostics}}<li class="chip chip-warn">{{.Diagnostics}} diagnostics</li>{{end}}
+</ul>
+</div>
+{{template "coverage" .}}
+</header>
+<main>
+<section class="card" aria-labelledby="overview-heading">
+<h2 id="overview-heading">Package dependency overview<span id="overview-count" class="count"></span></h2>
+<p class="hint">Selected groups only. Arrows point from importer to dependency. Cycles are grouped; isolated and non-Go groups remain visible. Select a group to inspect its observed neighbors.</p>
+<div id="graph" class="graph" aria-label="Selected dependency groups"></div>
+<div id="neighbors" aria-live="polite"><p>Select a group to see imports and imported-by neighbors in this map.</p></div>
+</section>
+<section class="card browser" aria-labelledby="browser-heading">
+<h2 id="browser-heading">File and symbol browser</h2>
+<div class="controls">
+<label for="search">Search embedded symbols</label>
+<input id="search" type="search" autocomplete="off" placeholder="Name, receiver, signature, or path ( / to focus )">
+<label class="check"><input id="exported" type="checkbox"> Exported only</label>
+</div>
+<p id="search-status" role="status" aria-live="polite"></p>
+<div class="columns">
+<div class="column"><h3 id="groups-heading"><span>Groups</span></h3><div id="groups"></div></div>
+<div class="column"><h3 id="files-heading"><span>Files</span></h3><div id="files"></div></div>
+<div class="column"><h3 id="symbols-heading"><span>Symbols</span></h3><div id="symbols"></div></div>
+<div class="column"><h3>Details</h3><div id="details"><p>Select a symbol to see its recorded details.</p></div></div>
+</div>
+</section>
+</main>
+<footer>
+<h2>Analysis coverage</h2>
+{{template "coverage" .}}
+<p class="caveat">Dependencies are Go-only resolved imports among selected files. Omitted targets are not drawn as nodes; missing matches or edges do not prove repository-wide absence.</p>
+</footer>
+<noscript><p class="notice">JavaScript is disabled. Coverage above remains available; the interactive graph and browser require JavaScript. This document needs no network connection.</p></noscript>
+<script type="application/json" id="pan-map-data">{{.Data}}</script>
+<script>{{.GraphJS}}</script>
+<script>{{.BrowserJS}}</script>
+</body>
+</html>
+{{define "coverage"}}
+<div class="coverage" aria-label="Analysis and selection coverage">
+<p><strong>Analysis: {{if .Complete}}complete{{else}}incomplete{{end}}</strong> · Selected {{.Selection.SelectedFiles}} of {{.Selection.TotalFiles}} files and {{.Selection.SelectedSymbols}} of {{.Selection.TotalSymbols}} symbols. Omitted: {{.Selection.OmittedFiles}} files, {{.Selection.OmittedSymbols}} symbols{{with .Selection.OmittedReason}} ({{.}}){{end}}.</p>
+<p>Token budget: {{.Budget}} (text-token approximation for file selection, not an HTML byte limit). Parser coverage: {{.Coverage.FilesParsed}} of {{.Coverage.FilesScanned}} scanned files parsed; {{.Coverage.ParseFailures}} reported parse failures.</p>
+<p>Dependency scope: Go-only selected files · {{.Omitted}} resolved targets not selected · {{.Unsupported}} files without dependency resolution.</p>
+<p>Analysis limits: {{if .Limits}}{{range $i, $v := .Limits}}{{if $i}}, {{end}}{{$v}}{{end}}{{else}}none reported{{end}} · Skipped: {{.SkippedCount}}{{if .Skipped}} ({{range $i, $v := .Skipped}}{{if $i}}; {{end}}{{$v}}{{end}}){{end}} · Diagnostics: {{.Diagnostics}}.</p>
+</div>
+{{end}}

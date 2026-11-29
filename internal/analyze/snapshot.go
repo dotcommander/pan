@@ -52,6 +52,15 @@ const (
 // and every skipped path through Status.Skipped. The result is deterministic:
 // two runs over the same tree produce deeply equal snapshots.
 func Build(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
+	return build(ctx, root, cfg, true)
+}
+
+// Capture builds a snapshot from bounded source bytes without a live Go loader.
+func Capture(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
+	return build(ctx, root, cfg, false)
+}
+
+func build(ctx context.Context, root string, cfg config.Config, semanticGo bool) (Snapshot, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve root: %w", err)
@@ -70,7 +79,7 @@ func Build(ctx context.Context, root string, cfg config.Config) (Snapshot, error
 	if walkErr := filepath.WalkDir(root, b.visit); walkErr != nil {
 		return Snapshot{}, fmt.Errorf("walk repository: %w", walkErr)
 	}
-	out := b.finalize()
+	out := b.finalizeWithGo(semanticGo)
 	after, err := Stamps(ctx, root, cfg)
 	if err != nil {
 		return Snapshot{}, err
@@ -113,6 +122,7 @@ type builder struct {
 	treeSitter  treeSitterAnalysis
 	ctx         context.Context
 	cfg         config.Config
+	resolver    *ModuleResolver
 	snap        Snapshot
 	total       int64
 	nodes       int
@@ -350,10 +360,12 @@ func (b *builder) diag(d Diagnostic) {
 	b.diags = append(b.diags, d)
 }
 
-// finalize sorts, dedupes, and caps all accumulated state into an immutable
+// finalizeWithGo sorts, dedupes, and caps all accumulated state into an immutable
 // snapshot. It must be called at most once, after the walk completes.
-func (b *builder) finalize() Snapshot {
-	b.addSemanticGoCalls()
+func (b *builder) finalizeWithGo(semanticGo bool) Snapshot {
+	if semanticGo {
+		b.addSemanticGoCalls()
+	}
 	b.resolveReferences()
 	s := b.snap
 	sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
@@ -748,4 +760,10 @@ func readCapture(path string, limit int64) ([]byte, error) {
 		return nil, errors.New("capture byte limit exceeded")
 	}
 	return data, nil
+}
+
+// SourcePathExcluded applies the walker's regular-file exclusion rule to a
+// repository-relative path from another source inventory.
+func SourcePathExcluded(name string, cfg config.Config) bool {
+	return excludedEntry(name, false, cfg.Exclude, cfg.IncludePaths)
 }

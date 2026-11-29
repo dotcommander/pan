@@ -43,6 +43,7 @@ type Config struct {
 	CommandHelp  CommandHelpRules `yaml:"command_help" json:"command_help"`
 	OutgoingGit  OutgoingGitRules `yaml:"outgoing_git" json:"outgoing_git"`
 	Clean        CleanRules       `yaml:"clean" json:"clean"`
+	Structure    StructureRules   `yaml:"structure" json:"structure"`
 
 	// cleanExplicit records clean keys present in the Pan config source. It is
 	// intentionally not serialized: it only resolves compatibility precedence
@@ -198,6 +199,9 @@ func cleanFieldsPresent(data []byte) (map[string]bool, error) {
 }
 
 func (c Config) validate() error {
+	if err := c.Structure.Validate(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
 	if c.MaxFiles < 0 {
 		return errors.New("config: max_files must not be negative")
 	}

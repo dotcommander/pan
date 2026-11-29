@@ -25,6 +25,7 @@ func (b *builder) resolveReferences() {
 	for _, file := range b.snap.Files {
 		files[file.Path] = true
 	}
+	b.resolver = NewModuleResolver(b.snap.Captured, b.cfg.Structure.Aliases)
 	for _, symbol := range b.snap.Symbols {
 		definitions[symbol.Name] = append(definitions[symbol.Name], symbol)
 		declarations[sourceReferenceKey{symbol.Location.Path, symbol.Name, symbol.Location.Line}] = true
@@ -75,7 +76,7 @@ func (b *builder) resolveReference(from string, reference sourceReference, defin
 	var targets []Symbol
 	var candidates []string
 	for _, binding := range imports {
-		for _, candidate := range modulePaths(from, binding.Module) {
+		for _, candidate := range b.moduleCandidates(from, binding.Module) {
 			candidates = append(candidates, candidate)
 			if !files[candidate] {
 				continue
@@ -115,6 +116,19 @@ func referenceLanguageCompatible(from, candidate string) bool {
 		}
 	}
 	return false
+}
+
+// moduleCandidates returns repo-path candidates for one import specifier:
+// relative paths through modulePaths, alias-declared specifiers through the
+// module resolver. External packages are still never guessed.
+func (b *builder) moduleCandidates(from, module string) []string {
+	if paths := modulePaths(from, module); len(paths) > 0 {
+		return paths
+	}
+	if b.resolver == nil {
+		return nil
+	}
+	return b.resolver.Resolve(from, module)
 }
 
 // modulePaths admits only explicitly spelled relative JS modules or Python

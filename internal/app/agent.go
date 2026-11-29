@@ -24,27 +24,36 @@ import (
 // It reuses unchanged evidence and rebuilds it before a request after content
 // changes, including same-size files with preserved timestamps.
 type AgentServeState struct {
-	service     Service
-	root        string
-	mu          sync.Mutex
-	ready       bool
-	snap        analyze.Snapshot
-	ranked      []ranking.RankedFile
-	sources     map[string]agentSource
-	redacted    map[string]bool
-	hashes      map[string]string
-	stamps      map[string]analyze.FileStamp
-	fingerprint string
-	builtAt     time.Time
-	verifiedAt  time.Time
-	rebuilds    int
-	err         error
+	service      Service
+	root         string
+	traceClients []string
+	mu           sync.Mutex
+	ready        bool
+	snap         analyze.Snapshot
+	ranked       []ranking.RankedFile
+	sources      map[string]agentSource
+	redacted     map[string]bool
+	hashes       map[string]string
+	stamps       map[string]analyze.FileStamp
+	fingerprint  string
+	builtAt      time.Time
+	verifiedAt   time.Time
+	rebuilds     int
+	err          error
 }
 
 // AgentServe returns the serve state for one target repository. The
 // snapshot is not built until the first method call.
-func (s Service) AgentServe(root string) *AgentServeState {
-	return &AgentServeState{service: s, root: absPath(root)}
+func (s Service) AgentServe(root string, traceClients ...string) *AgentServeState {
+	return &AgentServeState{service: s, root: absPath(root), traceClients: slices.Clone(traceClients)}
+}
+
+func (a *AgentServeState) AgentReviewTrace(ctx context.Context, selector, intent string) (any, error) {
+	snap, report, err := a.service.ReviewTrace(ctx, a.root, selector, intent, a.traceClients)
+	if err != nil {
+		return nil, err
+	}
+	return report.FirstRead(snap.Status), nil
 }
 
 // snapshot reuses verified evidence or rebuilds it before answering a request.

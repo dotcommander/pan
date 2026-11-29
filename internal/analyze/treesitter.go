@@ -284,9 +284,29 @@ func isTreeSitterImport(kind string) bool {
 }
 
 func treeSitterImport(node *tree_sitter.Node, source []byte) string {
+	// Structured fields first: JS/TS import statements expose the module as
+	// the "source" string, Python import-from statements as "module_name".
+	// Clause text is ambiguous for named imports (`{ x } from "m"`), so the
+	// textual fallback is only for grammars without those fields.
+	if specifier := node.ChildByFieldName("source"); specifier != nil {
+		return unquoteSource(specifier.Utf8Text(source))
+	}
+	if specifier := node.ChildByFieldName("module_name"); specifier != nil {
+		return specifier.Utf8Text(source)
+	}
 	text := strings.TrimSpace(node.Utf8Text(source))
 	for _, prefix := range []string{"import", "from", "use", "#include"} {
 		text = strings.TrimPrefix(text, prefix)
 	}
 	return strings.Trim(strings.TrimSpace(strings.TrimRight(text, ";")), "\"'<> ")
+}
+
+// unquoteSource strips matching surrounding quotes from one module string.
+func unquoteSource(text string) string {
+	if len(text) >= 2 {
+		if (text[0] == '"' && text[len(text)-1] == '"') || (text[0] == '\'' && text[len(text)-1] == '\'') {
+			return text[1 : len(text)-1]
+		}
+	}
+	return text
 }

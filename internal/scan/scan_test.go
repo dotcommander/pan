@@ -151,3 +151,34 @@ func TestChangeLogLiteralsMatchBounds(t *testing.T) {
 		t.Fatalf("changeLogFormat separator count = %d, want 2", got)
 	}
 }
+
+func TestIsTestPathCoversJSTestConventions(t *testing.T) {
+	t.Parallel()
+	yes := []string{
+		"a_test.go",
+		"src/x/y_test.go",
+		"src/index.test.ts",
+		"src/x.spec.tsx",
+		"src/goal.compatibility.test.ts",
+		"deep/__tests__/helper.ts",
+		"pkg/foo.test.mjs",
+		"data/testdata/x.go",
+	}
+	no := []string{
+		"src/index.ts",
+		"src/testing.ts",
+		"src/test-helper.ts",
+		"src/latest.ts",
+		"main.go",
+	}
+	for _, p := range yes {
+		if !isTestPath(p) {
+			t.Errorf("isTestPath(%q) = false, want true", p)
+		}
+	}
+	for _, p := range no {
+		if isTestPath(p) {
+			t.Errorf("isTestPath(%q) = true, want false", p)
+		}
+	}
+}
