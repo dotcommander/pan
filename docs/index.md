@@ -1,18 +1,20 @@
 # Pan documentation
 
-Use Pan to obtain bounded source evidence before you decide where to read or review: build the local binary with `just build`, then run `./pan --repo . --format json scan overview`. The command returns a `pan/v1` envelope with snapshot-derived counts and coverage; inspect `analysis.complete`, `analysis.limits`, and `analysis.skipped` before treating a missing result as conclusive.
+For installation and a first query, start with the [README](../README.md#install).
 
-| Reader task | Guide |
+| I want to… | Where to start |
 | --- | --- |
-| Inspect an unfamiliar repository | [Inspect a repository](inspect-a-repository.md) |
-| Compact an existing Repomix capture | [Context packing](inspect-a-repository.md#compact-a-repomix-capture) |
-| Import ast-grep, jscpd or SCIP evidence | [Tool-report imports](import-tool-reports.md) |
-| Run supplied inputs without producer tools | [Runnable tool-input examples](../examples/tool-inputs/README.md) |
-| Configure Pan or use guarded workflows | [Configuration and guardrails](configuration-and-guardrails.md) |
-| Connect a coding agent over standard input/output | [Agent protocols](agent-protocols.md) |
-| Measure retrieval quality against ground truth | [Retrieval benchmarks](retrieval-benchmark.md) |
-| Consume review report JSON | [Review report JSON](review-report-format.md) |
+| Find the right file for a task | [Choose a repository query](inspect-a-repository.md#choose-the-next-query) |
+| Find a caller and test before changing a Go function | [Trace a function](inspect-a-repository.md#trace-a-function-before-editing) |
+| Check a backend route change against frontend requests | [Cross-repository HTTP review](inspect-a-repository.md#review-an-http-change-across-repositories) |
+| Understand a missing result | [Interpret incomplete evidence](inspect-a-repository.md#interpret-incomplete-evidence) |
+| Use Pan from a coding agent | [Protocols and example requests](agent-protocols.md) |
+| Set exclusions, preview cleanup, or configure a provider | [Configuration and guardrails](configuration-and-guardrails.md) |
+| Use an existing Repomix capture | [Compact a capture](inspect-a-repository.md#compact-a-repomix-capture) |
+| Import ast-grep, jscpd, or SCIP output | [Supported report formats](import-tool-reports.md) and [runnable examples](../examples/tool-inputs/README.md) |
+| Read a review report from code | [Review report JSON](review-report-format.md) |
+| Measure how well Pan finds relevant files | [Retrieval benchmarks](retrieval-benchmark.md) |
 
-## Limits before action
+## Working on Pan
 
-Pan reads source; it does not execute the selected repository. Analysis can be incomplete because of configured bounds, excluded paths, generated code, reflection, dynamic dispatch, parsing, or package-loading limits. `clean apply` is dry-run by default, and provider-enabled improvement commands can disclose selected source context to a configured OpenAI-compatible endpoint.
+From the source checkout, use `just build` to build `./pan`. For a focused change, run the tests for the package you edited, for example `just test ./internal/cli`. The release check, `just qa`, checks formatting, vets and tests all packages, and builds the CLI.
