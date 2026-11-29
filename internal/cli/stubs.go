@@ -13,6 +13,9 @@ func displayRepo(repo string) string {
 
 // ReviewCmd groups structured audit packets and reports.
 type ReviewCmd struct {
+	HTTP    ReviewHTTPCmd    `cmd:"" help:"Review changed backend routes and affected calls across selected JS/TS roots."`
+	Trace   ReviewTraceCmd   `cmd:"" help:"Trace callers, tests, and optional HTTP consumers before changing a Go function."`
+	Impact  ReviewImpactCmd  `cmd:"" help:"Review downstream impact of a Go interface change."`
 	Import  ReviewImportCmd  `cmd:"" help:"Import existing ast-grep, jscpd or SCIP evidence without running tools."`
 	Brief   ReviewBriefCmd   `cmd:"" help:"Bounded audit first-read brief."`
 	Report  ReviewReportCmd  `cmd:"" help:"Full audit report."`

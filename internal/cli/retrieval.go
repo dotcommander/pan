@@ -39,7 +39,9 @@ func requireNonNegative(value int, flag string) error {
 // repository map rendered in enriched or compact mode.
 type ContextMapCmd struct {
 	Mode              string   `name:"mode" default:"enriched" enum:"enriched,compact" help:"Legacy map rendering mode (enriched or compact)."`
-	Format            string   `name:"map-format" short:"f" default:"enriched" enum:"enriched,compact,verbose,detail,lines,xml" help:"Map rendering format."`
+	Format            string   `name:"map-format" short:"f" default:"enriched" enum:"enriched,compact,verbose,detail,lines,xml,html" help:"Map rendering format; html requires --output."`
+	Output            string   `name:"output" short:"o" help:"Write HTML to this path; - writes raw HTML to stdout."`
+	Open              bool     `name:"open" short:"O" help:"Open the HTML file after writing it."`
 	Tokens            int      `name:"tokens" short:"t" default:"2048" help:"Approximate token budget; must be greater than zero."`
 	Intent            string   `name:"intent" help:"Task intent orienting file ranking."`
 	Consumed          []string `name:"consumed" sep:"," help:"Comma-separated repo-relative paths already in context."`
@@ -68,13 +70,29 @@ func (c ContextMapCmd) Validate() error {
 	if c.JSON && c.JSONStructured {
 		return errors.New("--json and --json-structured cannot be used together")
 	}
+	if c.Format == "html" {
+		if c.Output == "" {
+			return errors.New("--map-format html requires --output")
+		}
+		if c.JSON || c.JSONStructured {
+			return errors.New("--map-format html cannot be combined with --json or --json-structured")
+		}
+		if c.Open && c.Output == "-" {
+			return errors.New("--open requires an HTML file path, not --output -")
+		}
+	} else if c.Output != "" || c.Open {
+		return errors.New("--output and --open require --map-format html")
+	}
 	return nil
 }
 
 // Run executes `pan context map`.
 func (c ContextMapCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	if c.Format == "html" && c.Output == "-" && root.Format == formatJSON {
+		return errors.New("raw HTML stdout cannot be combined with --format json")
+	}
 	mode := c.Format
-	if c.Mode != codemap.ModeEnriched {
+	if c.Mode != codemap.ModeEnriched || c.Format == "html" {
 		mode = c.Mode
 	}
 	if c.JSON {
@@ -85,6 +103,9 @@ func (c ContextMapCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx contex
 		Calls: c.Calls, CallsThreshold: c.CallsThreshold, CallsLimit: c.CallsLimit,
 		CallsIncludeTests: c.CallsIncludeTests, SymbolRefs: c.SymbolRefs,
 		ExplainScores: c.ExplainScores, IncludeTests: c.IncludeTests,
+	}
+	if c.Format == "html" {
+		return c.runHTML(kctx, root, deps, ctx, opts)
 	}
 	if c.JSONStructured {
 		output, err := deps.App.MapStructured(ctx, root.Repo, opts)

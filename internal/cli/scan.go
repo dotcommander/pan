@@ -20,6 +20,7 @@ type ScanCmd struct {
 	Symbols   SymbolsCmd   `cmd:"" help:"Symbol inventory."`
 	Risks     RisksCmd     `cmd:"" help:"Risk-ranked review queue."`
 	Surface   SurfaceCmd   `cmd:"" help:"Public surface inventory."`
+	Structure StructureCmd `cmd:"" help:"Architectural boundaries, entries, and dependency edges for restructure review."`
 	Graph     GraphCmd     `cmd:"" help:"Degree-ranked hubs and cycles over the evidence graph."`
 	Effects   EffectsCmd   `cmd:"" help:"Side-effect and trust boundaries."`
 	Hygiene   HygieneCmd   `cmd:"" help:"Git hygiene inventory."`
@@ -144,6 +145,25 @@ func (c SurfaceCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.C
 		return err
 	}
 	return emit(kctx, root, deps, snap, surface)
+}
+
+// StructureCmd is `pan scan structure`.
+type StructureCmd struct {
+	Limit    int      `name:"limit" default:"200" help:"Maximum inventory rows; 0 uses the bounded default."`
+	Boundary []string `name:"boundary" help:"Declare one boundary as path=kind (repeatable; replaces config and inference). Kinds: app, core, feature, shared, test."`
+}
+
+// Run executes `pan scan structure`.
+func (c StructureCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	override, err := app.ParseBoundaryFlags(c.Boundary)
+	if err != nil {
+		return err
+	}
+	snap, report, err := deps.App.StructureWithOptions(ctx, root.Repo, app.AuditOptions{Limit: c.Limit}, override)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, report)
 }
 
 // GraphCmd is `pan scan graph`.

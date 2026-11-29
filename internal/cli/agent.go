@@ -15,7 +15,7 @@ import (
 // Stdio feedback can append to an explicitly selected local outcome ledger.
 type AgentCmd struct {
 	Stdio  AgentStdioCmd  `cmd:"" help:"Sequential JSONL protocol (hello, scan, query, context, feedback, report)."`
-	Serve  AgentServeCmd  `cmd:"" help:"JSON-RPC 2.0 NDJSON service over stdio (map, symbol, file, status, snapshot freshness, overview, report)."`
+	Serve  AgentServeCmd  `cmd:"" help:"JSON-RPC 2.0 NDJSON service over stdio (map, symbol, file, status, snapshot freshness, overview, report, review trace)."`
 	Schema AgentSchemaCmd `cmd:"" help:"Machine-readable schema dump for both agent protocols."`
 }
 
@@ -38,11 +38,13 @@ func (c AgentStdioCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx contex
 // stdio. Each request uses current verified evidence, reusing unchanged
 // snapshots; requests are capped, answer stable JSON-RPC error codes, and
 // never mutate the target repository.
-type AgentServeCmd struct{}
+type AgentServeCmd struct {
+	Clients []string `name:"client" sep:"none" help:"Explicit JS/TS root for review/trace. Repeat for each checkout."`
+}
 
 // Run executes `pan agent serve`.
-func (AgentServeCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	return agent.RunServe(ctx, bufio.NewReader(deps.In), deps.Out, deps.App.AgentServe(root.Repo))
+func (c AgentServeCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	return agent.RunServe(ctx, bufio.NewReader(deps.In), deps.Out, deps.App.AgentServe(root.Repo, c.Clients...))
 }
 
 // AgentSchemaCmd is `pan agent schema`: the deterministic contract dump

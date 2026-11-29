@@ -258,6 +258,12 @@ func (s Service) ReviewBriefWithOptions(ctx context.Context, root string, option
 // Git's ignored inventory preserves tracked files and legitimate untracked source.
 func (s Service) sourceAnalysisConfig(ctx context.Context, root string) config.Config {
 	cfg := s.deps.Config.Normalized()
+	// A repository-local .pan.yaml overlay extends exclusions and may replace
+	// the structure policy; a malformed overlay is ignored so analysis stays
+	// available (scan doctor reports configuration issues).
+	if local, err := config.LoadRepoLocal(root); err == nil && local != nil {
+		cfg = cfg.MergeRepoLocal(*local)
+	}
 	ignored, err := scan.IgnoredPaths(ctx, root)
 	if err != nil {
 		ignored = nil

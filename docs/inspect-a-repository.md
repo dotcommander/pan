@@ -71,3 +71,93 @@ For Python and TypeScript-family references, only uniquely matched, supported na
 `context task` tries feasible candidates for distinct matched goal terms before filling remaining slots by rank. When one target cannot fit, it tries later targets; source excerpts can be omitted with explicit truncation records. `budget.used_tokens` charges the finalized JSON packet by Pan's byte-based estimate (`ceil(encoded bytes / 4)`), not an exact model tokenizer.
 
 `pan <command> --help` is the supported way to inspect a command's current arguments and side effects.
+
+## Trace a function before editing
+
+Start with the function and the change you're considering. Use the trace to
+choose which caller and test to open, then run the recommended test to check the
+baseline before editing. Pan captures the selected source on demand. Run this
+example from the Pan checkout after `just build`.
+
+```sh
+./pan --repo . --exclude-path .work review trace \
+  file:internal/scan/structure.go:Structure \
+  --intent 'Preserve the oversized-file violation and include the offending path'
+```
+
+This example points to `TestStructureReportsViolations`, which checks the
+violation and the offending path. Run the displayed command from the directory
+on the `From` line. The `--exclude-path .work` flag keeps local work artifacts
+out of this checkout's capture. If an agent's trace misses a known file, check
+the capture limits and exclusions before drawing a conclusion.
+
+Run `pan --repo ./payments --format json review trace ProcessPayment` to
+find Go callers and relevant tests. If a name is ambiguous, use one of the
+returned symbol handles or qualify the name with its file, for example
+`file:payments/checkout.go:ProcessPayment`. Pan separates direct and linked
+tests and returns one shortest witnessed path per declaration, within three
+call hops.
+
+Repeat `--client PATH` for up to eight JS/TS roots to look for a literal
+same-origin `fetch` that matches a method-qualified Go `net/http` route.
+The HTTP hop is a candidate and the downstream Go calls carry their own
+evidence. The result preserves competing registrations and reports unavailable
+roots, exclusions, and truncations. Pan reads the current bounded source from
+each root independently. Deployment routing and runtime build selection remain
+outside this source trace.
+
+Use the default text view for the first caller, first test and first HTTP
+candidate. The absolute file:line locations can be opened in terminals
+and editors that recognize compiler-style locations. Use JSON for all
+witnesses, alternatives and coverage.
+
+Pass `--intent "change how Go call targets are recorded"` to put one Go test
+recommendation first. Pan shows why the test matches and where to start reading.
+A smoke-test candidate has a witnessed path with no matching intent terms.
+Pan displays a `go test` command and its module directory when it can identify
+the runnable test and package. Captured literal Kong commands can provide test
+paths alongside ordinary Go calls.
+
+Start Pi in the repository you want to inspect. Load the extension by absolute
+path and point it at the Pan binary you want it to use.
+
+```sh
+PAN_AGENT_BIN=/absolute/path/to/pan \
+  pi -e /absolute/path/to/pan-checkout/examples/agents/pi-pan.ts
+```
+
+> Use `pan_review_trace` first on `ProcessPayment`. I plan to change its
+> signature, so include that intent. Show the first caller, the first test
+> you'd run, and any coverage limits. Read the cited sites before
+> proposing an edit.
+
+With a shell-equipped agent, ask it to run `pan review trace` first using the
+same selector and intent. The Pi tool exposes the compact trace. Use the CLI for
+per-invocation exclusions, JSON evidence, and the cross-repository commands below.
+Other clients can use `review/trace` over `agent serve`.
+
+## Review an HTTP change across repositories
+
+Before editing, add the frontend worktree to the backend trace to see observed
+frontend calls linked to the Go function. Run this example from the directory
+containing the sibling `payments` and `checkout-web` worktrees.
+
+```sh
+pan --repo ./payments review trace ProcessPayment --client "$PWD/checkout-web"
+```
+
+After editing a route, compare the backend working tree against a local base
+while checking the frontend's current requests.
+
+```sh
+pan --repo ./payments review http --base HEAD --client "$PWD/checkout-web"
+```
+
+Repeat `--client` to include other explicit JS/TS worktrees. The result
+separates requests that lost a previously observed exact method/path match
+from wrong verbs, ambiguous registrations and requests with no observed match
+in either version. A single removed and added endpoint with the same uniquely
+bound named handler is a candidate replacement. Base locations refer to the
+reported commit. Inspect `--format json` for coverage and alternative sites.
+Dynamic requests, unsupported route patterns, payloads and deployment routing
+remain outside exact match evidence.

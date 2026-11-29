@@ -213,6 +213,16 @@ func (s Service) MapStructured(ctx context.Context, root string, opts codemap.Op
 	return codemap.BuildStructured(inputs.snapshot, inputs.ranked, inputs.options), nil
 }
 
+// MapArtifact returns the selected structured map and its resolved dependency
+// projection alongside the snapshot used to produce both.
+func (s Service) MapArtifact(ctx context.Context, root string, opts codemap.Options) (analyze.Snapshot, codemap.ArtifactData, error) {
+	inputs, err := s.mapInputs(ctx, root, opts)
+	if err != nil {
+		return analyze.Snapshot{}, codemap.ArtifactData{}, err
+	}
+	return inputs.snapshot, codemap.BuildArtifact(inputs.snapshot, inputs.ranked, inputs.options), nil
+}
+
 type mapInputResult struct {
 	snapshot analyze.Snapshot
 	ranked   []ranking.RankedFile

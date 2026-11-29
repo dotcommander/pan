@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
 )
@@ -30,6 +31,7 @@ const (
 	MethodMapRender      = "map/render"
 	MethodMapStatus      = "map/status"
 	MethodSymbolFind     = "symbol/find"
+	MethodReviewTrace    = "review/trace"
 	MethodFileExplain    = "file/explain"
 	MethodFileContext    = "file/context"
 )
@@ -38,7 +40,7 @@ const (
 // canonical order. It is a function so the protocol owns no mutable
 // package state.
 func ServeMethodNames() []string {
-	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodStatus, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
+	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodReviewTrace, MethodStatus, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
 }
 
 // pan/symbols parameter bounds.
@@ -224,6 +226,39 @@ func answer(ctx context.Context, output io.Writer, req serveRequest, backend Ser
 	switch req.Method {
 	case MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext:
 		return answerPanMap(ctx, output, req, backend)
+	case MethodReviewTrace:
+		var params map[string]json.RawMessage
+		var selector string
+		if err := json.Unmarshal(req.Params, &params); err != nil ||
+			decodeServeString(params, "selector", &selector) != nil || strings.TrimSpace(selector) == "" {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, "params require a non-empty selector")
+		}
+		var intent string
+		for name, raw := range params {
+			switch name {
+			case "selector":
+			case "intent":
+				if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &intent) != nil {
+					return writeServeError(output, req.ID, ServeCodeInvalidParams, "intent must be a string")
+				}
+			default:
+				return writeServeError(output, req.ID, ServeCodeInvalidParams, "unknown review/trace parameter")
+			}
+		}
+		intent, err := retrieval.NormalizeTraceIntent(intent)
+		if err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		trace, ok := backend.(interface {
+			AgentReviewTrace(context.Context, string, string) (any, error)
+		})
+		if !ok {
+			return writeServeError(output, req.ID, ServeCodeMethodNotFound, "review/trace unavailable")
+		}
+		result, err = trace.AgentReviewTrace(ctx, selector, intent)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
 	case MethodStatus:
 		summary, err := backend.AgentStatus(ctx)
 		if err != nil {

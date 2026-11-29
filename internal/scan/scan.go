@@ -79,7 +79,26 @@ func evidence(text string) string {
 
 // isTestPath reports whether path is test source or test fixture data.
 func isTestPath(path string) bool {
-	return strings.HasSuffix(path, "_test.go") || strings.Contains(path, "/testdata/")
+	if strings.HasSuffix(path, "_test.go") || strings.Contains(path, "/testdata/") {
+		return true
+	}
+	if strings.Contains(path, "/__tests__/") {
+		return true
+	}
+	base := path
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
+		base = base[i+1:]
+	}
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 {
+		return false
+	}
+	stem, ext := base[:dot], base[dot:]
+	switch ext {
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+		return strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec")
+	}
+	return false
 }
 
 // kebabName converts a CamelCase struct field name into its kebab-case
