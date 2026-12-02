@@ -109,7 +109,9 @@ func funcs(sourceRoot string) template.FuncMap {
 		"inc":        func(i int) int { return i + 1 },
 		"joinFiles":  func(ss []string) string { return strings.Join(ss, " · ") },
 		"writerVerb": writerVerb,
-		"writerNote": writerNote,
+		"phaseCard": func(phase spec.Phase, ordinal int) phaseCard {
+			return phaseCard{Phase: phase, Ordinal: ordinal}
+		},
 		// absPath converts a repo-relative SourceFile into an absolute path for
 		// vscode:// links. Returns "" when sourceRoot or relFile is empty.
 		"absPath": func(relFile string) string {
@@ -121,11 +123,15 @@ func funcs(sourceRoot string) template.FuncMap {
 	}
 }
 
-func writerVerb(ws []spec.Writer) string {
-	if len(ws) == 0 {
-		return ""
-	}
-	switch ws[0].Access {
+type phaseCard struct {
+	Phase   spec.Phase
+	Ordinal int
+}
+
+func writerVerb(access string) string {
+	switch access {
+	case "r":
+		return "read by"
 	case "r/w":
 		return "read & written by"
 	case "append":
@@ -133,13 +139,4 @@ func writerVerb(ws []spec.Writer) string {
 	default:
 		return "written by"
 	}
-}
-
-func writerNote(ws []spec.Writer) string {
-	for _, writer := range ws {
-		if writer.Note != "" {
-			return writer.Note
-		}
-	}
-	return ""
 }

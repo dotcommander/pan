@@ -73,7 +73,12 @@ func TestSemanticGoPatternsDeterministicAndLiteral(t *testing.T) {
 
 func TestSemanticGoCallsPreserveCrossPackageTargets(t *testing.T) {
 	t.Parallel()
-	snap, err := Build(context.Background(), "../../testdata/basic-go", config.Default())
+	// The fixture module must not inherit the repository's go.work.
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../testdata/basic-go")); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Build(context.Background(), root, config.Default())
 	if err != nil {
 		t.Fatal(err)
 	}

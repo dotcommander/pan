@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — Pipeline Flow</title>
 <style>
 {{.CSS}}
@@ -31,39 +32,7 @@
   {{range $p := .PrePhases}}
   {{$num := $.PhaseOrdinal $p.Name}}
   {{if gt $num 1}}<div class="phase-gap"></div>{{end}}
-  <section class="phase">
-    <div class="phase-index" data-num="{{$num}}">
-      <div class="num">{{$num}}</div>
-      <div class="kind">{{$p.Kind}}</div>
-    </div>
-    <div class="phase-body">
-      <div class="label">{{$p.Name}}{{if $p.Description}} — {{$p.Description}}{{end}}{{if $p.Scope}}<span class="scope-pill scope-{{$p.Scope}}">{{$p.Scope}}</span>{{end}}</div>
-      <div class="chips">
-        {{range $j, $st := $p.Stages}}
-          {{if $j}}<span class="arrow">→</span>{{end}}
-          {{if $st.IsChip}}{{template "chip" $st.Chip}}
-          {{else if $st.IsFork}}{{template "fork" $st.Fork}}
-          {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
-          {{else if $st.IsExternal}}{{template "external" $st.External}}
-          {{end}}
-        {{end}}
-      </div>
-      {{range $p.Stages}}
-        {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
-      {{end}}
-      {{if $p.Sources}}
-      <div class="sources">
-        {{range $p.Sources}}<span class="src-pill">{{.}}</span>{{end}}
-      </div>
-      {{end}}
-      {{if $p.TruncatedCount}}
-      <div class="phase-truncated">+{{$p.TruncatedCount}} more</div>
-      {{end}}
-      {{if $p.Files}}
-      <div class="caption">{{joinFiles $p.Files}}</div>
-      {{end}}
-    </div>
-  </section>
+  {{template "phaseCard" (phaseCard $p $num)}}
   {{end}}
   {{if .PrePhases}}<div class="phase-gap"></div>{{end}}
 
@@ -80,39 +49,7 @@
       {{range $k, $p := .BodyPhases}}
       {{if $k}}<div class="phase-gap"></div>{{end}}
       {{$num := $.PhaseOrdinal $p.Name}}
-      <section class="phase">
-        <div class="phase-index" data-num="{{$num}}">
-          <div class="num">{{$num}}</div>
-          <div class="kind">{{$p.Kind}}</div>
-        </div>
-        <div class="phase-body">
-          <div class="label">{{$p.Name}}{{if $p.Description}} — {{$p.Description}}{{end}}{{if $p.Scope}}<span class="scope-pill scope-{{$p.Scope}}">{{$p.Scope}}</span>{{end}}</div>
-          <div class="chips">
-            {{range $j, $st := $p.Stages}}
-              {{if $j}}<span class="arrow">→</span>{{end}}
-              {{if $st.IsChip}}{{template "chip" $st.Chip}}
-              {{else if $st.IsFork}}{{template "fork" $st.Fork}}
-              {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
-              {{else if $st.IsExternal}}{{template "external" $st.External}}
-              {{end}}
-            {{end}}
-          </div>
-          {{range $p.Stages}}
-            {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
-          {{end}}
-          {{if $p.Sources}}
-          <div class="sources">
-            {{range $p.Sources}}<span class="src-pill">{{.}}</span>{{end}}
-          </div>
-          {{end}}
-          {{if $p.TruncatedCount}}
-          <div class="phase-truncated">+{{$p.TruncatedCount}} more</div>
-          {{end}}
-          {{if $p.Files}}
-          <div class="caption">{{joinFiles $p.Files}}</div>
-          {{end}}
-        </div>
-      </section>
+      {{template "phaseCard" (phaseCard $p $num)}}
       {{end}}
     </div>
   </div>
@@ -121,77 +58,13 @@
   <div class="phase-gap"></div>
   {{range $p := .PostPhases}}
   {{$num := $.PhaseOrdinal $p.Name}}
-  <section class="phase">
-    <div class="phase-index" data-num="{{$num}}">
-      <div class="num">{{$num}}</div>
-      <div class="kind">{{$p.Kind}}</div>
-    </div>
-    <div class="phase-body">
-      <div class="label">{{$p.Name}}{{if $p.Description}} — {{$p.Description}}{{end}}{{if $p.Scope}}<span class="scope-pill scope-{{$p.Scope}}">{{$p.Scope}}</span>{{end}}</div>
-      <div class="chips">
-        {{range $j, $st := $p.Stages}}
-          {{if $j}}<span class="arrow">→</span>{{end}}
-          {{if $st.IsChip}}{{template "chip" $st.Chip}}
-          {{else if $st.IsFork}}{{template "fork" $st.Fork}}
-          {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
-          {{else if $st.IsExternal}}{{template "external" $st.External}}
-          {{end}}
-        {{end}}
-      </div>
-      {{range $p.Stages}}
-        {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
-      {{end}}
-      {{if $p.Sources}}
-      <div class="sources">
-        {{range $p.Sources}}<span class="src-pill">{{.}}</span>{{end}}
-      </div>
-      {{end}}
-      {{if $p.TruncatedCount}}
-      <div class="phase-truncated">+{{$p.TruncatedCount}} more</div>
-      {{end}}
-      {{if $p.Files}}
-      <div class="caption">{{joinFiles $p.Files}}</div>
-      {{end}}
-    </div>
-  </section>
+  {{template "phaseCard" (phaseCard $p $num)}}
   {{end}}
   {{end}}
 {{else}}
   {{range $i, $p := .Phases}}
   {{if $i}}<div class="phase-gap"></div>{{end}}
-  <section class="phase">
-    <div class="phase-index" data-num="{{inc $i}}">
-      <div class="num">{{inc $i}}</div>
-      <div class="kind">{{$p.Kind}}</div>
-    </div>
-    <div class="phase-body">
-      <div class="label">{{$p.Name}}{{if $p.Description}} — {{$p.Description}}{{end}}{{if $p.Scope}}<span class="scope-pill scope-{{$p.Scope}}">{{$p.Scope}}</span>{{end}}</div>
-      <div class="chips">
-        {{range $j, $st := $p.Stages}}
-          {{if $j}}<span class="arrow">→</span>{{end}}
-          {{if $st.IsChip}}{{template "chip" $st.Chip}}
-          {{else if $st.IsFork}}{{template "fork" $st.Fork}}
-          {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
-          {{else if $st.IsExternal}}{{template "external" $st.External}}
-          {{end}}
-        {{end}}
-      </div>
-      {{range $p.Stages}}
-        {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
-      {{end}}
-      {{if $p.Sources}}
-      <div class="sources">
-        {{range $p.Sources}}<span class="src-pill">{{.}}</span>{{end}}
-      </div>
-      {{end}}
-      {{if $p.TruncatedCount}}
-      <div class="phase-truncated">+{{$p.TruncatedCount}} more</div>
-      {{end}}
-      {{if $p.Files}}
-      <div class="caption">{{joinFiles $p.Files}}</div>
-      {{end}}
-    </div>
-  </section>
+  {{template "phaseCard" (phaseCard $p (inc $i))}}
   {{end}}
 {{end}}
 
@@ -203,39 +76,7 @@
     <div class="phases">
       {{range $i, $p := .Phases}}
       {{if $i}}<div class="phase-gap"></div>{{end}}
-      <section class="phase">
-        <div class="phase-index" data-num="{{inc $i}}">
-          <div class="num">{{inc $i}}</div>
-          <div class="kind">{{$p.Kind}}</div>
-        </div>
-        <div class="phase-body">
-          <div class="label">{{$p.Name}}{{if $p.Description}} — {{$p.Description}}{{end}}{{if $p.Scope}}<span class="scope-pill scope-{{$p.Scope}}">{{$p.Scope}}</span>{{end}}</div>
-          <div class="chips">
-            {{range $j, $st := $p.Stages}}
-              {{if $j}}<span class="arrow">→</span>{{end}}
-              {{if $st.IsChip}}{{template "chip" $st.Chip}}
-              {{else if $st.IsFork}}{{template "fork" $st.Fork}}
-              {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
-              {{else if $st.IsExternal}}{{template "external" $st.External}}
-              {{end}}
-            {{end}}
-          </div>
-          {{range $p.Stages}}
-            {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
-          {{end}}
-          {{if $p.Sources}}
-          <div class="sources">
-            {{range $p.Sources}}<span class="src-pill">{{.}}</span>{{end}}
-          </div>
-          {{end}}
-          {{if $p.TruncatedCount}}
-          <div class="phase-truncated">+{{$p.TruncatedCount}} more</div>
-          {{end}}
-          {{if $p.Files}}
-          <div class="caption">{{joinFiles $p.Files}}</div>
-          {{end}}
-        </div>
-      </section>
+      {{template "phaseCard" (phaseCard $p (inc $i))}}
       {{end}}
     </div>
   </section>
@@ -249,7 +90,7 @@
   {{range .Stores}}
   <div class="store-row">
     <div class="store">{{.Name}}</div>
-    <div class="writers">{{writerVerb .Writers}} {{range .Writers}}<code>{{.Stage}}</code> {{end}}{{with writerNote .Writers}}({{.}}){{end}}</div>
+    <div class="writers">{{range .Writers}}<div>{{writerVerb .Access}} <code>{{.Stage}}</code>{{with .Note}} ({{.}}){{end}}</div>{{end}}</div>
   </div>
   {{end}}
 </div>
@@ -265,6 +106,42 @@
 
 </body>
 </html>
+{{end}}
+
+{{define "phaseCard"}}
+<section class="phase">
+  <div class="phase-index" data-num="{{.Ordinal}}">
+    <div class="num">{{.Ordinal}}</div>
+    <div class="kind">{{.Phase.Kind}}</div>
+  </div>
+  <div class="phase-body">
+    <div class="label">{{.Phase.Name}}{{if .Phase.Description}} — {{.Phase.Description}}{{end}}{{if .Phase.Scope}}<span class="scope-pill scope-{{.Phase.Scope}}">{{.Phase.Scope}}</span>{{end}}</div>
+    <div class="chips">
+      {{range $j, $st := .Phase.Stages}}
+        {{if $j}}<span class="arrow">→</span>{{end}}
+        {{if $st.IsChip}}{{template "chip" $st.Chip}}
+        {{else if $st.IsFork}}{{template "fork" $st.Fork}}
+        {{else if $st.IsFanout}}{{template "fanoutGate" $st.Fanout}}
+        {{else if $st.IsExternal}}{{template "external" $st.External}}
+        {{end}}
+      {{end}}
+    </div>
+    {{range .Phase.Stages}}
+      {{if .IsFanout}}{{template "fanoutGrid" .Fanout}}{{end}}
+    {{end}}
+    {{if .Phase.Sources}}
+    <div class="sources">
+      {{range .Phase.Sources}}<span class="src-pill">{{.}}</span>{{end}}
+    </div>
+    {{end}}
+    {{if .Phase.TruncatedCount}}
+    <div class="phase-truncated">+{{.Phase.TruncatedCount}} more</div>
+    {{end}}
+    {{if .Phase.Files}}
+    <div class="caption">{{joinFiles .Phase.Files}}</div>
+    {{end}}
+  </div>
+</section>
 {{end}}
 
 {{define "chip"}}

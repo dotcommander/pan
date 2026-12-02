@@ -1,5 +1,7 @@
 package spec
 
+import "net/url"
+
 // Summary holds display-ready metadata for a served pipeline page.
 type Summary struct {
 	Title      string
@@ -14,9 +16,9 @@ type Summary struct {
 // URL returns the unambiguous route for this spec.
 func (s Summary) URL() string {
 	if s.Collection == "" {
-		return "/" + s.Basename
+		return "/" + url.PathEscape(s.Basename)
 	}
-	return "/" + s.Collection + "/" + s.Basename
+	return "/" + url.PathEscape(s.Collection) + "/" + url.PathEscape(s.Basename)
 }
 
 // AsSummary builds display metadata for a parsed pipeline spec.
@@ -39,10 +41,5 @@ type CollectionSummary struct {
 	Specs      []Summary
 }
 
-// Single reports whether this collection came from one explicitly supplied file.
-func (c CollectionSummary) Single() bool {
-	return len(c.Specs) == 1 && c.Specs[0].Basename == c.Name
-}
-
 // URL returns the collection landing route.
-func (c CollectionSummary) URL() string { return "/" + c.Name }
+func (c CollectionSummary) URL() string { return "/" + url.PathEscape(c.Name) }
