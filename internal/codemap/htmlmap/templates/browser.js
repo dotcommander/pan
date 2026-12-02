@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const SEARCH_RESULT_LIMIT = 300;
+  const SYMBOL_PAGE_SIZE = 300;
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const envelope = JSON.parse(document.getElementById('pan-map-data').textContent);
   const artifact = envelope.result, map = artifact.map, graph = artifact.graph;
@@ -11,6 +11,7 @@
   const filesHost = document.getElementById('files');
   const symbolsHost = document.getElementById('symbols');
   const detailsHost = document.getElementById('details');
+  const detailsPrompt = detailsHost.firstElementChild;
   const neighborsHost = document.getElementById('neighbors');
   const search = document.getElementById('search');
   const exported = document.getElementById('exported');
@@ -22,6 +23,8 @@
   };
   const overviewCount = document.getElementById('overview-count');
   let activeGroup = null, activeFile = null;
+  let selectedSymbol = null;
+  const groupButtons = new Map();
   const graphView = window.PanGraph.draw(graph, showNeighbors);
   if (overviewCount) overviewCount.textContent = String(nodes.length);
 
@@ -89,15 +92,21 @@
     chooseGroup(node);
   }
   function chooseGroup(node) {
+    if (activeGroup === node) return;
+    groupButtons.get(activeGroup?.id)?.setAttribute('aria-pressed', 'false');
+    groupButtons.get(node.id).setAttribute('aria-pressed', 'true');
     activeGroup = node; activeFile = null;
-    renderGroups(); renderFiles(); renderSymbols();
+    renderFiles();
+    if (!search.value) renderSymbols();
   }
   function renderGroups() {
     groupsHost.replaceChildren();
     setHeading(headings.groups, 'Groups', nodes.length);
     if (!nodes.length) groupsHost.append(text('p', 'No selected groups.'));
     for (const node of nodes) {
-      groupsHost.append(button(`${node.directory} · ${node.language}`, () => graphView.select(node.id), activeGroup?.id === node.id));
+      const control = button(`${node.directory} · ${node.language}`, () => graphView.select(node.id), false);
+      groupButtons.set(node.id, control);
+      groupsHost.append(control);
     }
   }
   function renderFiles() {
@@ -107,7 +116,14 @@
     setHeading(headings.files, 'Files', paths.length);
     if (!paths.length) filesHost.append(text('p', 'No selected files in this group.'));
     for (const path of paths) {
-      filesHost.append(button(path, () => { activeFile = byPath.get(path); renderFiles(); renderSymbols(); }, activeFile?.path === path));
+      const control = button(path, () => {
+        if (activeFile?.path === path) return;
+        filesHost.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+        control.setAttribute('aria-pressed', 'true');
+        activeFile = byPath.get(path);
+        if (!search.value) renderSymbols();
+      }, false);
+      filesHost.append(control);
     }
   }
   function entries() {
@@ -119,6 +135,7 @@
   }
   const allSymbols = entries();
   function showDetails(file, symbol) {
+    selectedSymbol = symbol;
     detailsHost.replaceChildren();
     detailsHost.append(text('h4', symbol.name));
     const rows = [];
@@ -161,12 +178,29 @@
       return activeFile?.path === file.path;
     });
     setHeading(headings.symbols, 'Symbols', matches.length);
-    const shown = matches.slice(0, SEARCH_RESULT_LIMIT);
-    if (searching || exported.checked) {
-      status.textContent = `${shown.length} of ${matches.length} matching embedded symbols${matches.length > SEARCH_RESULT_LIMIT ? ' (first 300 shown)' : ''}.`;
-    } else status.textContent = activeFile ? `${matches.length} embedded symbols in selected file.` : 'Select a file or search all embedded symbols.';
-    if (!shown.length) symbolsHost.append(text('p', 'No matching embedded symbols in this view.'));
-    for (const {file, symbol} of shown) symbolsHost.append(symbolButton(file, symbol));
+    const firstPage = matches.slice(0, SYMBOL_PAGE_SIZE);
+    if (selectedSymbol && !firstPage.some(entry => entry.symbol === selectedSymbol)) {
+      selectedSymbol = null;
+      detailsHost.replaceChildren(detailsPrompt);
+    }
+    if (!matches.length) symbolsHost.append(text('p', 'No matching embedded symbols in this view.'));
+    let shown = 0;
+    const more = text('button', 'Show more symbols');
+    more.type = 'button';
+    more.addEventListener('click', () => appendPage(matches.slice(shown, shown + SYMBOL_PAGE_SIZE)));
+    function appendPage(page) {
+      const controls = page.map(({file, symbol}) => symbolButton(file, symbol));
+      symbolsHost.append(...controls);
+      const continuing = shown > 0;
+      shown += controls.length;
+      if (shown < matches.length) symbolsHost.append(more);
+      else more.remove();
+      if (continuing) controls[0].focus();
+      status.textContent = activeFile || searching || exported.checked
+        ? `${shown} of ${matches.length} ${searching || exported.checked ? 'matching embedded symbols' : 'embedded symbols in selected file'}.`
+        : 'Select a file or search all embedded symbols.';
+    }
+    appendPage(firstPage);
   }
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;

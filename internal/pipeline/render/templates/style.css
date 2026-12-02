@@ -12,7 +12,7 @@
   /* Text scale */
   --text-primary:   #d4dce8;
   --text-secondary: #7a8fa5;
-  --text-muted:     #4a5a6e;
+  --text-muted:     #91a1b5;
   --text-code:      #b3c0d4;
 
   /* Semantic hues (kept: blue=stage, green=io, purple=gate, amber=store) */
@@ -483,8 +483,6 @@ h1 {
   min-width: 46px;
   opacity: 0.8;
 }
-
-.branch .arrow { font-size: 0; }
 
 /* ─── Fanout (gate + spread targets) ────────────────────────────── */
 .fanout {

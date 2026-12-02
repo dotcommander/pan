@@ -2,68 +2,120 @@ package serve
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"strings"
-
-	"github.com/dotcommander/pan/internal/pipeline/render"
 )
 
 func makeHandler(set *collectionSet) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
 		path := strings.Trim(strings.TrimSuffix(r.URL.Path, ".html"), "/")
-		if path == "" {
-			serveIndex(w, set)
-			return
-		}
+		var page *servedPage
+		var err error
 		parts := strings.Split(path, "/")
 		switch len(parts) {
 		case 1:
-			serveCollection(w, r, set, parts[0])
+			page, err = set.indexPage(parts[0])
 		case 2:
-			serveSpec(w, r, set, parts[0], parts[1])
-		default:
+			page = set.specPage(parts[0], parts[1])
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if page == nil {
 			http.NotFound(w, r)
+			return
+		}
+		writeHTML(w, r, page)
+	}
+}
+
+type servedPage struct {
+	body []byte
+	etag string
+}
+
+func newServedPage(html []byte) *servedPage {
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(html))
+	script := fmt.Sprintf(liveReloadScript, etag)
+	return &servedPage{
+		body: bytes.Replace(html, []byte("</body>"), []byte(script+"</body>"), 1),
+		etag: etag,
+	}
+}
+
+func writeHTML(w http.ResponseWriter, r *http.Request, page *servedPage) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("ETag", page.etag)
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		for _, candidate := range strings.Split(r.Header.Get("If-None-Match"), ",") {
+			candidate = strings.TrimSpace(candidate)
+			if candidate == "*" || strings.TrimPrefix(candidate, "W/") == page.etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
 		}
 	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(page.body)
 }
 
-func serveIndex(w http.ResponseWriter, set *collectionSet) {
-	var out bytes.Buffer
-	if err := render.Index(set.summaries(), &out); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeHTML(w, out.Bytes())
-}
-
-func serveCollection(w http.ResponseWriter, r *http.Request, set *collectionSet, name string) {
-	collection, ok := set.collection(name)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	if collection.Single() {
-		serveSpec(w, r, set, collection.Name, collection.Specs[0].Basename)
-		return
-	}
-	var out bytes.Buffer
-	if err := render.Collection(collection, &out); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeHTML(w, out.Bytes())
-}
-
-func serveSpec(w http.ResponseWriter, r *http.Request, set *collectionSet, collection, name string) {
-	page, ok := set.page(collection, name)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	writeHTML(w, page)
-}
-
-func writeHTML(w http.ResponseWriter, page []byte) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(page)
-}
+const liveReloadScript = `<script>
+(() => {
+  const revision = %q;
+  let stopped = false;
+  let missingNotice = null;
+  let timer;
+  let request = null;
+  async function check() {
+    request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 5000);
+    try {
+      const response = await fetch(location.href, {
+        method: 'HEAD', cache: 'no-store',
+        headers: { 'If-None-Match': revision }, signal: request.signal
+      });
+      if (stopped) return;
+      if (response.status === 404) {
+        if (!missingNotice) {
+          missingNotice = document.createElement('p');
+          missingNotice.setAttribute('role', 'status');
+          document.body.prepend(missingNotice);
+          missingNotice.textContent = 'Source missing. Showing the last available page while waiting for it to return.';
+        }
+      } else if (response.status === 304 || (response.ok && response.headers.has('ETag'))) {
+        missingNotice?.remove();
+        missingNotice = null;
+        if (response.ok && response.headers.get('ETag') !== revision) {
+          stopped = true;
+          location.reload();
+        }
+      }
+    } catch (_) {
+      // Retry transient connection failures after the server becomes available.
+    } finally {
+      clearTimeout(timeout);
+      request = null;
+      if (!stopped) timer = setTimeout(check, 1000);
+    }
+  }
+  window.addEventListener('pagehide', () => {
+    stopped = true;
+    clearTimeout(timer);
+    request?.abort();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      stopped = false;
+      if (!request) timer = setTimeout(check, 1000);
+    }
+  });
+  timer = setTimeout(check, 1000);
+})();
+</script>
+`

@@ -1,8 +1,11 @@
 package render_test
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -167,4 +170,87 @@ func TestRender_VybeLoop(t *testing.T) {
 	require.Contains(t, body, "Dispatch")
 	require.Contains(t, body, "Resolve")
 	require.Contains(t, body, "Record")
+}
+
+func TestRenderStoreAccessAndNotes(t *testing.T) {
+	t.Parallel()
+	s := &spec.Spec{Title: "Access", Stores: []spec.Store{{
+		Name: "state",
+		Writers: []spec.Writer{
+			{Stage: "reader", Access: "r", Note: "reads <snapshot>"},
+			{Stage: "writer", Access: "w", Note: "writes snapshot"},
+			{Stage: "updater", Access: "r/w", Note: "updates snapshot"},
+			{Stage: "logger", Access: "append", Note: "adds event"},
+			{Stage: "legacy"},
+		},
+	}}}
+	data, err := render.ToBytes(s, "")
+	require.NoError(t, err)
+	body := string(data)
+	for _, row := range []string{
+		"<div>read by <code>reader</code> (reads &lt;snapshot&gt;)</div>",
+		"<div>written by <code>writer</code> (writes snapshot)</div>",
+		"<div>read &amp; written by <code>updater</code> (updates snapshot)</div>",
+		"<div>appended by <code>logger</code> (adds event)</div>",
+		"<div>written by <code>legacy</code></div>",
+	} {
+		require.Contains(t, body, row)
+	}
+}
+
+func TestAllPipelinePagesDeclareDeviceViewport(t *testing.T) {
+	t.Parallel()
+	viewport := `<meta name="viewport" content="width=device-width, initial-scale=1">`
+	data, err := render.ToBytes(&spec.Spec{Title: "Diagram"}, "")
+	require.NoError(t, err)
+	require.Contains(t, string(data), viewport)
+	var index, collection bytes.Buffer
+	require.NoError(t, render.Index(nil, &index))
+	require.NoError(t, render.Collection(spec.CollectionSummary{Name: "Collection"}, &collection))
+	require.Contains(t, index.String(), viewport)
+	require.Contains(t, collection.String(), viewport)
+}
+
+func TestPhaseCardsPreserveContentAndOrdinals(t *testing.T) {
+	t.Parallel()
+	phase := func(name string) spec.Phase {
+		return spec.Phase{
+			Name: name, Kind: spec.PhaseKindAnalyze, Description: "inspect input",
+			Scope: spec.PhaseScopeOnceBefore, Sources: []string{"disk"},
+			Files: []string{"a.go", "b.go"}, TruncatedCount: 7,
+			Stages: []spec.Stage{
+				{Chip: &spec.Chip{Label: "read", SourceFile: "a.go", SourceLine: 9}},
+				{Fork: &spec.Fork{Gate: "ready", Branches: []spec.Branch{{Condition: "yes", Label: "parse"}}}},
+				{Fanout: &spec.Fanout{Gate: "dispatch", Targets: []spec.Target{{Flag: "go", Label: "worker"}}}},
+				{External: &spec.External{Label: "service", Kind: "http"}},
+			},
+		}
+	}
+	for _, loop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("loop=%t", loop), func(t *testing.T) {
+			s := &spec.Spec{
+				Title: "Cards", Phases: []spec.Phase{phase("Before"), phase("Body"), phase("After")},
+				Commands: []spec.Command{{Name: "inspect", Phases: []spec.Phase{phase("Command first"), phase("Command second")}}},
+			}
+			if loop {
+				s.Loop = &spec.Loop{PrePhases: []string{"Before"}, BodyPhases: []string{"Body"}, PostPhases: []string{"After"}}
+			}
+			data, err := render.ToBytes(s, "/repo")
+			require.NoError(t, err)
+			cards := regexp.MustCompile(`(?s)<section class="phase">.*?</section>`).FindAllString(string(data), -1)
+			require.Len(t, cards, 5)
+			for i, name := range []string{"Before", "Body", "After", "Command first", "Command second"} {
+				ordinal := i + 1
+				if i >= 3 {
+					ordinal = i - 2
+				}
+				require.Contains(t, cards[i], fmt.Sprintf(`data-num="%d"`, ordinal))
+				require.Contains(t, cards[i], name+" — inspect input")
+				for _, content := range []string{"Analyze", "scope-pill scope-once-before", "vscode://file//repo/a.go:9", "fork-branches", "dispatch", "worker", "chip--external", "service", "disk", "+7 more", "a.go · b.go"} {
+					require.Contains(t, cards[i], content)
+				}
+			}
+			require.Equal(t, 3, strings.Count(string(data), `<div class="phase-gap"></div>`))
+		})
+	}
 }

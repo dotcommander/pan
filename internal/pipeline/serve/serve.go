@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if out == nil {
 		out = os.Stdout
 	}
-	_, _ = fmt.Fprintf(out, "serving %s — %d collection(s)\n", baseURL, len(set.summaries()))
+	_, _ = fmt.Fprintf(out, "serving %s — %d collection(s)\n", baseURL, len(plans))
 	if cfg.OpenBrowser != nil {
 		cfg.OpenBrowser(baseURL)
 	}

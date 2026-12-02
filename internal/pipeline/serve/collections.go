@@ -25,9 +25,8 @@ type specFile struct{ basename, path string }
 type specRef struct{ collection, name, sourcePath, collectionSource string }
 
 type loadedSpec struct {
-	path string
-	spec *spec.Spec
-	html []byte
+	summary spec.Summary
+	page    *servedPage
 }
 
 type loadedCollection struct {
@@ -38,10 +37,11 @@ type loadedCollection struct {
 type collectionSet struct {
 	mu          sync.RWMutex
 	collections map[string]*loadedCollection
+	indexes     map[string]func() (*servedPage, error)
 }
 
 func newCollectionSet() *collectionSet {
-	return &collectionSet{collections: make(map[string]*loadedCollection)}
+	return &collectionSet{collections: make(map[string]*loadedCollection), indexes: make(map[string]func() (*servedPage, error))}
 }
 
 func (cs *collectionSet) add(ref specRef) error {
@@ -53,6 +53,7 @@ func (cs *collectionSet) add(ref specRef) error {
 	if err != nil {
 		return fmt.Errorf("render %s: %w", ref.sourcePath, err)
 	}
+	loaded := &loadedSpec{summary: s.AsSummary(ref.sourcePath, ref.collection, ref.name), page: newServedPage(html)}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	collection := cs.collections[ref.collection]
@@ -60,7 +61,10 @@ func (cs *collectionSet) add(ref specRef) error {
 		collection = &loadedCollection{sourcePath: ref.collectionSource, specs: make(map[string]*loadedSpec)}
 		cs.collections[ref.collection] = collection
 	}
-	collection.specs[ref.name] = &loadedSpec{path: ref.sourcePath, spec: s, html: html}
+	if old := collection.specs[ref.name]; old == nil || old.summary != loaded.summary {
+		cs.invalidateIndexes(ref.collection)
+	}
+	collection.specs[ref.name] = loaded
 	return nil
 }
 
@@ -72,45 +76,12 @@ func (cs *collectionSet) remove(ref specRef) {
 		return
 	}
 	delete(collection.specs, ref.name)
+	cs.invalidateIndexes(ref.collection)
 	if len(collection.specs) == 0 {
 		delete(cs.collections, ref.collection)
 	}
 }
 
-func (cs *collectionSet) summaries() []spec.CollectionSummary {
-	cs.mu.RLock()
-	defer cs.mu.RUnlock()
-	collections := make([]spec.CollectionSummary, 0, len(cs.collections))
-	for name, collection := range cs.collections {
-		summaries := make([]spec.Summary, 0, len(collection.specs))
-		for basename, loaded := range collection.specs {
-			summaries = append(summaries, loaded.spec.AsSummary(loaded.path, name, basename))
-		}
-		sort.Slice(summaries, func(i, j int) bool { return summaries[i].Basename < summaries[j].Basename })
-		collections = append(collections, spec.CollectionSummary{Name: name, SourcePath: collection.sourcePath, Specs: summaries})
-	}
-	sort.Slice(collections, func(i, j int) bool { return collections[i].Name < collections[j].Name })
-	return collections
-}
-
-func (cs *collectionSet) collection(name string) (spec.CollectionSummary, bool) {
-	for _, collection := range cs.summaries() {
-		if collection.Name == name {
-			return collection, true
-		}
-	}
-	return spec.CollectionSummary{}, false
-}
-
-func (cs *collectionSet) page(collection, name string) ([]byte, bool) {
-	cs.mu.RLock()
-	defer cs.mu.RUnlock()
-	c := cs.collections[collection]
-	if c == nil || c.specs[name] == nil {
-		return nil, false
-	}
-	return c.specs[name].html, true
-}
 func expandPaths(paths []string) ([]collectionPlan, error) {
 	plans := make([]collectionPlan, 0, len(paths))
 	seen := map[string]string{}

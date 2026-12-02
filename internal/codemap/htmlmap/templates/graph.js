@@ -64,14 +64,14 @@
       return layers.get(i);
     }
     groups.forEach((_, i) => layer(i));
-    const selected = { id: null };
+    let selectedID = null;
     const buttons = new Map();
     const container = document.createElement('div');
     container.className = 'graph-content';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.classList.add('graph-lines');
     svg.setAttribute('aria-hidden', 'true');
-    const defs = buildArrows();
+    svg.append(buildArrows());
     container.append(svg);
     for (const depth of [...new Set(layers.values())].sort((a, b) => b - a)) {
       const row = document.createElement('div'); row.className = 'graph-layer';
@@ -103,41 +103,57 @@
     }
     host.replaceChildren(container);
 
-    function paint() {
-      const rect = container.getBoundingClientRect();
-      const width = container.scrollWidth, height = container.scrollHeight;
-      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      svg.setAttribute('width', width); svg.setAttribute('height', height);
-      const paths = [];
-      for (const edge of edges) {
-        const a = buttons.get(edge.from).getBoundingClientRect();
-        const b = buttons.get(edge.to).getBoundingClientRect();
-        const x1 = a.left + a.width / 2 - rect.left, y1 = a.bottom - rect.top;
-        const x2 = b.left + b.width / 2 - rect.left, y2 = b.top - rect.top - 3;
-        const path = document.createElementNS(svgNS, 'path');
-        path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2}, ${x2} ${(y1 + y2) / 2}, ${x2} ${y2}`);
-        path.classList.add('edge');
-        if (selected.id === edge.from) {
-          path.classList.add('outgoing');
-          path.setAttribute('marker-end', `url(#${ARROWS.outgoing})`);
-        } else if (selected.id === edge.to) {
-          path.classList.add('incoming');
-          path.setAttribute('marker-end', `url(#${ARROWS.incoming})`);
-        } else {
-          if (selected.id !== null) path.classList.add('dim');
-          path.setAttribute('marker-end', `url(#${ARROWS.base})`);
-        }
-        paths.push(path);
+    const paths = edges.map(edge => {
+      const path = document.createElementNS(svgNS, 'path');
+      path.classList.add('edge');
+      path.setAttribute('marker-end', `url(#${ARROWS.base})`);
+      svg.append(path);
+      return { edge, path };
+    });
+
+    function layoutEdges() {
+      const origin = container.getBoundingClientRect();
+      const bounds = new Map();
+      for (const [id, control] of buttons) bounds.set(id, control.getBoundingClientRect());
+      for (const { edge, path } of paths) {
+        const a = bounds.get(edge.from), b = bounds.get(edge.to);
+        const x1 = a.left + a.width / 2 - origin.left, y1 = a.bottom - origin.top;
+        const x2 = b.left + b.width / 2 - origin.left, y2 = b.top - origin.top - 3;
+        const midY = (y1 + y2) / 2;
+        path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
       }
-      svg.replaceChildren(defs, ...paths);
     }
     function select(id) {
-      selected.id = id;
-      for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === id));
-      paint(); onSelect(id, byID, edges);
+      if (selectedID === id) return;
+      buttons.get(selectedID)?.setAttribute('aria-pressed', 'false');
+      buttons.get(id).setAttribute('aria-pressed', 'true');
+      selectedID = id;
+      for (const { edge, path } of paths) {
+        const outgoing = edge.from === id;
+        const incoming = !outgoing && edge.to === id;
+        path.classList.toggle('outgoing', outgoing);
+        path.classList.toggle('incoming', incoming);
+        path.classList.toggle('dim', !outgoing && !incoming);
+        const arrow = outgoing ? ARROWS.outgoing : incoming ? ARROWS.incoming : ARROWS.base;
+        path.setAttribute('marker-end', `url(#${arrow})`);
+      }
+      onSelect(id, byID, edges);
     }
-    if (!nodes.length) { host.classList.add('empty'); host.textContent = 'No selected groups in this map.'; }
-    else { paint(); window.addEventListener('resize', paint, { passive: true }); }
+    if (!nodes.length) {
+      host.classList.add('empty');
+      host.textContent = 'No selected groups in this map.';
+    } else {
+      layoutEdges();
+      let pending = false;
+      window.addEventListener('resize', () => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          layoutEdges();
+        });
+      }, { passive: true });
+    }
     return { select };
   }
   window.PanGraph = { draw };
