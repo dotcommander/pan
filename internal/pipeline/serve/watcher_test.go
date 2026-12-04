@@ -15,7 +15,7 @@ func TestWatcherPreservesLastGoodOnDiscoveryFailure(t *testing.T) {
 	plan := collectionPlan{name: "fixture", sourcePath: filepath.Join(parent, "directory")}
 	states := map[string]fileState{"previous": {ref: specRef{collection: "fixture", name: "page"}}}
 	wanted, preserve := desiredRefs([]collectionPlan{plan})
-	if !preserve["fixture"] {
+	if preserve["fixture"] == nil {
 		t.Fatal("transient discovery failure did not preserve collection")
 	}
 	removeMissing(newCollectionSet(), states, wanted, preserve)

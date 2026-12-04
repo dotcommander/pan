@@ -156,8 +156,7 @@
   <div class="chip gate">{{.Gate}}</div>
   <div class="fork-branches">
     {{range .Branches}}
-    {{- $abs := absPath .SourceFile -}}
-    <div class="branch"><span class="cond">{{.Condition}} →</span>{{if $abs}}<a class="chip-link chip{{if .Wide}} wide{{end}}" href="vscode://file/{{$abs}}{{if .SourceLine}}:{{.SourceLine}}{{end}}">{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</a>{{else}}<div class="chip{{if .Wide}} wide{{end}}">{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}</div>
+    <div class="branch"><span class="cond">{{.Condition}} →</span>{{template "chip" .}}</div>
     {{end}}
   </div>
 </div>

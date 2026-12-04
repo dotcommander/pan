@@ -1,8 +1,10 @@
 package serve
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,17 +37,18 @@ type loadedCollection struct {
 }
 
 type collectionSet struct {
-	mu          sync.RWMutex
-	collections map[string]*loadedCollection
-	indexes     map[string]func() (*servedPage, error)
+	mu              sync.RWMutex
+	collections     map[string]*loadedCollection
+	indexes         map[string]func() (*servedPage, error)
+	discoveryErrors map[string]string
 }
 
 func newCollectionSet() *collectionSet {
 	return &collectionSet{collections: make(map[string]*loadedCollection), indexes: make(map[string]func() (*servedPage, error))}
 }
 
-func (cs *collectionSet) add(ref specRef) error {
-	s, err := spec.Load(ref.sourcePath)
+func (cs *collectionSet) add(ref specRef, data []byte) error {
+	s, err := spec.LoadReader(ref.sourcePath, bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("load %s: %w", ref.sourcePath, err)
 	}
@@ -53,7 +56,8 @@ func (cs *collectionSet) add(ref specRef) error {
 	if err != nil {
 		return fmt.Errorf("render %s: %w", ref.sourcePath, err)
 	}
-	loaded := &loadedSpec{summary: s.AsSummary(ref.sourcePath, ref.collection, ref.name), page: newServedPage(html)}
+	summary := s.AsSummary(ref.sourcePath, ref.collection, ref.name)
+	loaded := &loadedSpec{summary: summary, page: newServedPage(html, summary.URL()+"?pan-spec")}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	collection := cs.collections[ref.collection]
@@ -66,6 +70,21 @@ func (cs *collectionSet) add(ref specRef) error {
 	}
 	collection.specs[ref.name] = loaded
 	return nil
+}
+
+func (cs *collectionSet) markRefreshError(ref specRef, err error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	collection := cs.collections[ref.collection]
+	if collection == nil || collection.specs[ref.name] == nil {
+		return
+	}
+	entry := collection.specs[ref.name]
+	entry.page = entry.page.withRefreshError(encodeRefreshError(err.Error()))
+}
+
+func encodeRefreshError(message string) string {
+	return url.PathEscape(fmt.Sprintf("%.512s", message))
 }
 
 func (cs *collectionSet) remove(ref specRef) {
@@ -120,16 +139,22 @@ func directoryPlan(path string) (collectionPlan, error) {
 		return collectionPlan{}, fmt.Errorf("no *.yaml or *.yml files in %s", path)
 	}
 	plan := collectionPlan{name: collectionName(path), sourcePath: path}
+	plan.specs, err = collectionFiles(plan.name, files)
+	return plan, err
+}
+
+func collectionFiles(collection string, files []string) ([]specFile, error) {
+	specs := make([]specFile, 0, len(files))
 	seen := map[string]string{}
 	for _, file := range files {
 		name := basename(file)
 		if prior := seen[name]; prior != "" {
-			return collectionPlan{}, fmt.Errorf("%w in collection %q: %s and %s", errSpecCollision, plan.name, prior, file)
+			return nil, fmt.Errorf("%w in collection %q: %s and %s", errSpecCollision, collection, prior, file)
 		}
 		seen[name] = file
-		plan.specs = append(plan.specs, specFile{basename: name, path: file})
+		specs = append(specs, specFile{basename: name, path: file})
 	}
-	return plan, nil
+	return specs, nil
 }
 
 func yamlFiles(dir string) ([]string, error) {

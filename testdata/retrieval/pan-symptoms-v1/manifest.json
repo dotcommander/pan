@@ -1,0 +1,13 @@
+{
+  "revision": "837c18f57e4342613726fdf42fd36904eef741bb",
+  "sha256": {
+    "internal/cache/cache.go": "fac53b677a7ed2175ca74b5f7c63aee122dafe7b10ed22ad2f22a8e673109387",
+    "internal/cache/manifest_verify.go": "a1545b1af1555573c471f9f0aec0a2831cc298f97794bd16bb487fae0425aa6a",
+    "internal/clean/apply.go": "91978c1509baaacbedbe468b0226d6c54bd619db32371d7f05267db6292ed150",
+    "internal/clean/action_validation.go": "715da9efa97b94a62379ea5dfee9ff538286bdb7c8230ebd43879a715b045e79",
+    "internal/agent/serve.go": "337f933b362ecf63b11243d049d8a8f13ba38cdd1d88dda290ed8e44ba140a79",
+    "internal/agent/protocol.go": "763f40aeca5b9de921090d22b07ff5c8e158fc02de031368622f3d9656df7937",
+    "internal/retrieval/task_packing.go": "c252ff83970bb15b25038b678ca5cee78b6f2a2cc18cd179d93138e96126452c",
+    "internal/retrieval/task_target.go": "244beda2efde5a2fe7e991d0a983eea5a5ea2eb23865880dfd69ed33db659a12"
+  }
+}

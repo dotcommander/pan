@@ -37,6 +37,9 @@ func loadTemplate(templateName, templateFile, sourceRoot string) (*template.Temp
 // renderToBytes is the shared template-load + execute path for the layout
 // page. Render and ToBytes are thin shims over this helper.
 func renderToBytes(s *spec.Spec, sourceRoot string) ([]byte, error) {
+	if err := s.ValidateDiagramLoop(); err != nil {
+		return nil, err
+	}
 	tmpl, err := loadTemplate("layout", "templates/layout.html", sourceRoot)
 	if err != nil {
 		return nil, err

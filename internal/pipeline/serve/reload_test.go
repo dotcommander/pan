@@ -140,7 +140,7 @@ func TestServedLinksEscapeEachRouteSegment(t *testing.T) {
 	file := filepath.Join(dir, "pipeline.yaml")
 	writeSpec(t, file, "Reserved route")
 	set := newCollectionSet()
-	if err := set.add(specRef{collection: "tools#1", name: "build?50%", sourcePath: file, collectionSource: dir}); err != nil {
+	if err := addSpecFromFile(t, set, specRef{collection: "tools#1", name: "build?50%", sourcePath: file, collectionSource: dir}); err != nil {
 		t.Fatal(err)
 	}
 	const collection = "/tools%231"
