@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 const maxSkillNameLength = 64
@@ -52,11 +54,8 @@ func (skillContractProvider) Run(_ context.Context, root, target string, info os
 	if err != nil {
 		return CheckResult{}, fmt.Errorf("resolve SKILL.md: %w", err)
 	}
-	rel, err := filepath.Rel(root, resolvedPath)
+	rel, err := repo.RelativePath(root, resolvedPath)
 	if err != nil {
-		return CheckResult{}, fmt.Errorf("relativize SKILL.md: %w", err)
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return CheckResult{}, errors.New("SKILL.md resolves outside repository root")
 	}
 	fileInfo, err := os.Stat(resolvedPath)

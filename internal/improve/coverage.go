@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // CensusSchema stamps every coverage census report.
@@ -267,15 +269,5 @@ func round2(v float64) float64 {
 // unreadable. Profile file names are module-qualified; the module path
 // trims them to repo-relative form.
 func ReadModulePath(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if module, ok := strings.CutPrefix(trimmed, "module "); ok {
-			return strings.TrimSpace(strings.Trim(strings.TrimSpace(module), `"`))
-		}
-	}
-	return ""
+	return repo.ModulePath(root)
 }

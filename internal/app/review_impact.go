@@ -9,8 +9,8 @@ import (
 	"sort"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/review"
-	"golang.org/x/mod/modfile"
 )
 
 const MaxImpactConsumers = 8
@@ -121,7 +121,7 @@ func (s Service) ReviewChangeImpact(ctx context.Context, provider, base, selecto
 						coverage.State = "partial"
 					}
 				}
-				duplicateProvider = duplicateProvider || modfile.ModulePath(snap.Captured["go.mod"]) == change.Module
+				duplicateProvider = duplicateProvider || repo.ModulePathBytes(snap.Captured["go.mod"]) == change.Module
 			}
 		}
 		if readErr != nil {

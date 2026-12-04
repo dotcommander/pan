@@ -4,6 +4,8 @@ import (
 	"go/ast"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // Output-mode labels returned by detectOutputMode.
@@ -27,8 +29,8 @@ type fnInfo struct {
 // inspecting its body and following call chains up to 2 levels deep.
 // Returns "file" for os.WriteFile patterns, "HTTP" for net/http patterns,
 // "" otherwise.
-func detectOutputMode(root string, phases []spec.Phase, fnName string) string {
-	funcs := buildFunctionModes(root, phases)
+func detectOutputMode(root string, phases []spec.Phase, fnName string, view *ranking.GoSource) string {
+	funcs := buildFunctionModes(root, phases, view)
 	visited := make(map[string]bool)
 	hasFile, hasHTTP := followOutputModes(funcs, visited, fnName, 0)
 	switch {
@@ -42,10 +44,10 @@ func detectOutputMode(root string, phases []spec.Phase, fnName string) string {
 
 // buildFunctionModes parses every phase file and records, per function, its
 // output signals and direct local callees.
-func buildFunctionModes(root string, phases []spec.Phase) map[string]*fnInfo {
+func buildFunctionModes(root string, phases []spec.Phase, view *ranking.GoSource) map[string]*fnInfo {
 	funcs := make(map[string]*fnInfo)
 	for _, p := range phases {
-		files, _ := parseGoFiles(root, p.Files)
+		files, _ := parseGoFiles(root, p.Files, view)
 		for _, f := range files {
 			collectFunctionModes(f, funcs)
 		}

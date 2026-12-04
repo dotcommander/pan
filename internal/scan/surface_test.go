@@ -92,10 +92,10 @@ func TestSurfaceExcludesTestsAndUnknownFiles(t *testing.T) {
 		"a_test.go": "package a\nfunc f() { os.Getenv(\"X\") }\n",
 		"notes.md":  "os.Getenv(\"X\")",
 	})
-	snap := analyze.Snapshot{Root: dir, Files: []analyze.File{
+	snap := captureFixture(analyze.Snapshot{Root: dir, Files: []analyze.File{
 		{Path: "a_test.go", Language: analyze.LanguageGo},
 		{Path: "notes.md", Language: "unknown"},
-	}}
+	}})
 	report, err := Surface(t.Context(), snap, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestSurfaceRecognizesParsedNonGoSource(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"handler.ts": `const key = process.env.API_KEY`})
-	snap := analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "handler.ts", Language: "typescript"}}}
+	snap := captureFixture(analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "handler.ts", Language: "typescript"}}})
 	report, err := Surface(t.Context(), snap, 0)
 	if err != nil {
 		t.Fatal(err)

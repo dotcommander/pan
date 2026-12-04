@@ -1,6 +1,7 @@
 package improve
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -44,6 +45,11 @@ type RecommendReport struct {
 // RunRecommend banks coverage before choosing deterministic deletion or a
 // provider proposal. Only runs of the current strategy affect the decision.
 func RunRecommend(opts RecommendOptions) (RecommendReport, error) {
+	return RunRecommendContext(context.Background(), opts)
+}
+
+// RunRecommendContext carries cancellation into source evidence capture.
+func RunRecommendContext(ctx context.Context, opts RecommendOptions) (RecommendReport, error) {
 	records, err := NewHistory(HistoryPath(opts.StateDir)).Load()
 	if err != nil {
 		return RecommendReport{}, fmt.Errorf("load run history: %w", err)
@@ -59,7 +65,7 @@ func RunRecommend(opts RecommendOptions) (RecommendReport, error) {
 	// Deletion candidates supplement the selected lane; their presence cannot
 	// override missing characterization coverage or a history gate.
 	if task == TaskDeadcode {
-		dead, detectErr := DetectDeadSymbols(opts.RepoPath, opts.Exclude)
+		dead, detectErr := DetectDeadSymbolsContext(ctx, opts.RepoPath, opts.Exclude)
 		if detectErr != nil {
 			return RecommendReport{}, fmt.Errorf("detect dead symbols: %w", detectErr)
 		}

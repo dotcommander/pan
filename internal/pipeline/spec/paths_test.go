@@ -128,7 +128,7 @@ func TestScanOutputPath(t *testing.T) {
 	dataDir, err := spec.DataDir()
 	require.NoError(t, err)
 
-	path, err := spec.ScanOutputPath(dir)
+	path, err := spec.ScanOutputPath(spec.ProjectName(dir))
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(dataDir, "testapp.yaml"), path)
 	// Verify the data dir was created

@@ -7,14 +7,16 @@ package auditpacket
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 	"github.com/dotcommander/pan/internal/pipeline/buildinfo"
 	"github.com/dotcommander/pan/internal/pipeline/storyboard"
+	"github.com/dotcommander/pan/internal/ranking"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // Schema identifies the audit packet contract version.
@@ -101,13 +103,15 @@ type Options struct {
 	CommandHelpExecuted bool
 }
 
-// Build assembles the packet from a storyboard plus live binary/git state.
-func Build(ctx context.Context, sb storyboard.Storyboard, root string, opts Options) Packet {
+// Build assembles captured source evidence plus live binary and Git state.
+func Build(ctx context.Context, sb storyboard.Storyboard, root string, source *ranking.GoSource, opts Options) Packet {
 	p := Packet{Schema: Schema, Binary: buildinfo.Read()}
-	p.Target = buildTarget(ctx, sb, root)
+	p.Target, p.Limitations = buildTarget(ctx, sb, root, source)
 	p.Commands = buildCommands(sb, opts)
 	p.Writes = buildWrites(sb)
-	p.Subprocesses = buildSubprocesses(sb, root, opts)
+	var sourceLimits []string
+	p.Subprocesses, sourceLimits = buildSubprocesses(ctx, sb, root, source, opts)
+	p.Limitations = append(p.Limitations, sourceLimits...)
 	if sb.Coverage != nil {
 		p.Coverage = Coverage{
 			Represented: sb.Coverage.Represented,
@@ -125,40 +129,39 @@ func Build(ctx context.Context, sb storyboard.Storyboard, root string, opts Opti
 	return p
 }
 
-func buildTarget(ctx context.Context, sb storyboard.Storyboard, root string) Target {
+func buildTarget(ctx context.Context, sb storyboard.Storyboard, root string, source *ranking.GoSource) (Target, []string) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		abs = root
 	}
-	t := Target{Root: abs, Project: sb.ProjectName, Manifests: listManifests(abs)}
-	t.Module = readModulePath(abs)
+	t := Target{Root: abs, Project: sb.ProjectName, Manifests: listManifests(source)}
+	var limitations []string
+	if source != nil {
+		if _, present := source.FileSize("go.mod"); present {
+			data, readErr := source.ReadFile("go.mod")
+			if readErr != nil {
+				limitations = append(limitations, "captured module source unavailable")
+			} else {
+				t.Module = repo.ModulePathBytes(data)
+			}
+		}
+	}
 	if rev, dirty, ok := gitStatus(ctx, abs); ok {
 		t.GitRevision = rev
 		d := dirty
 		t.GitDirty = &d
 	}
-	return t
+	return t, limitations
 }
 
-func readModulePath(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return ""
+func listManifests(source *ranking.GoSource) []string {
+	if source == nil {
+		return nil
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
-		}
-	}
-	return ""
-}
-
-func listManifests(root string) []string {
 	candidates := []string{"go.mod", "package.json", "Cargo.toml", "pyproject.toml", "justfile", "Makefile"}
 	var found []string
 	for _, name := range candidates {
-		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+		if _, present := source.FileSize(name); present {
 			found = append(found, name)
 		}
 	}
@@ -180,14 +183,8 @@ func gitStatus(ctx context.Context, root string) (revision string, dirty bool, o
 func runGit(ctx context.Context, root string, args ...string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "git")
-	cmd.Dir = root
-	cmd.Args = append(cmd.Args, args...)
-	out, err := cmd.Output()
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
+	result, err := gitexec.Run(cctx, gitexec.Command(root, args...), ownedprocess.Limits{StdoutBytes: 1 << 20, StderrBytes: 4096})
+	return string(result.Stdout), err
 }
 
 // RenderJSON marshals the packet as indented JSON.

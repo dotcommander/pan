@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +13,8 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/cache"
+	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/retrievalstats"
 )
@@ -510,65 +509,15 @@ func writeBriefState(deps Deps, state briefState) error {
 	return nil
 }
 
-type briefVerification struct {
-	Build string `json:"build"`
-	Test  string `json:"test"`
-	Vet   string `json:"vet,omitempty"`
-}
+type briefVerification = repo.Verification
 
 type briefState struct {
-	Repository string   `json:"-"`
-	Branch     string   `json:"branch"`
-	Dirty      []string `json:"dirty,omitempty"`
-	Recent     []string `json:"recent,omitempty"`
+	Repository string `json:"-"`
+	repo.GitState
 }
 
-func briefVerifyCommands(root string) briefVerification {
-	if briefFileExists(root, "go.mod") {
-		return briefVerification{Build: "go build ./...", Test: "go test ./...", Vet: "go vet ./..."}
-	}
-	if briefFileExists(root, "package.json") {
-		return briefVerification{Build: "npm run build", Test: "npm test"}
-	}
-	return briefVerification{Build: "(unknown)", Test: "(unknown)"}
-}
+func briefVerifyCommands(root string) briefVerification { return repo.VerifyCommands(root) }
 
 func briefRepositoryState(ctx context.Context, root string) briefState {
-	state := briefState{Repository: root, Branch: briefGitOutput(ctx, "-C", root, "branch", "--show-current")}
-	if state.Branch == "" {
-		state.Branch = "(none)"
-	}
-	state.Dirty = briefGitLines(ctx, "-C", root, "status", "--short")
-	state.Recent = briefGitLines(ctx, "-C", root, "log", "-3", "--format=%s")
-	return state
-}
-
-func briefFileExists(root, name string) bool {
-	info, err := os.Stat(filepath.Join(root, name))
-	return err == nil && !info.IsDir()
-}
-
-func briefGitOutput(ctx context.Context, args ...string) string {
-	return strings.TrimSpace(briefGitRawOutput(ctx, args...))
-}
-
-// briefGitRawOutput returns git output with trailing line endings removed.
-// Leading whitespace is preserved: line-oriented git output such as
-// `status --short` encodes staged/unstaged state in leading status columns,
-// and trimming it would rewrite the first line's status code.
-func briefGitRawOutput(ctx context.Context, args ...string) string {
-	// #nosec G204 -- the executable is fixed and every argument is generated locally.
-	output, err := exec.CommandContext(ctx, "git", args...).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimRight(string(output), "\r\n")
-}
-
-func briefGitLines(ctx context.Context, args ...string) []string {
-	output := briefGitRawOutput(ctx, args...)
-	if output == "" {
-		return nil
-	}
-	return strings.Split(output, "\n")
+	return briefState{Repository: root, GitState: repo.BriefState(ctx, root, ownedprocess.Limits{StdoutBytes: 8 << 20, StderrBytes: 64 << 10})}
 }

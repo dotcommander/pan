@@ -142,8 +142,14 @@ func Inventory(ctx context.Context, snap analyze.Snapshot, boundary string, top 
 	}
 
 	terms := inventoryTerms(boundary, kinds, boundaries)
-	report.Migrations, report.Truncations = inventoryAssetPaths(snap.Root, snap.Files, terms, true, report.Truncations)
-	report.Docs, report.Truncations = inventoryAssetPaths(snap.Root, snap.Files, terms, false, report.Truncations)
+	report.Migrations, report.Truncations, err = inventoryAssetPaths(ctx, snap, terms, true, report.Truncations)
+	if err != nil {
+		return InventoryReport{}, err
+	}
+	report.Docs, report.Truncations, err = inventoryAssetPaths(ctx, snap, terms, false, report.Truncations)
+	if err != nil {
+		return InventoryReport{}, err
+	}
 	report.Tests, report.Truncations = inventoryTests(snap, report.Owners, report.Truncations)
 	return report, nil
 }
@@ -202,9 +208,9 @@ func kindTerms(kinds []string) []string {
 
 // inventoryAssetPaths lists snapshot paths plausibly belonging to the
 // boundary: migrations match by path shape, docs by path or bounded content.
-func inventoryAssetPaths(root string, files []analyze.File, terms []string, migrations bool, truncations []Truncation) ([]string, []Truncation) {
+func inventoryAssetPaths(ctx context.Context, snap analyze.Snapshot, terms []string, migrations bool, truncations []Truncation) ([]string, []Truncation, error) {
 	var out []string
-	for _, file := range files {
+	for _, file := range snap.Files {
 		low := strings.ToLower(file.Path)
 		if isTestPath(file.Path) {
 			continue
@@ -219,7 +225,15 @@ func inventoryAssetPaths(root string, files []analyze.File, terms []string, migr
 		if !strings.HasSuffix(low, ".md") && !strings.HasSuffix(low, ".mdx") && !strings.HasSuffix(low, ".txt") {
 			continue
 		}
-		if pathHasAnyTerm(low, terms) || inventoryDocMentionsTerms(path.Join(root, filepathFromSlash(file.Path)), terms) {
+		matches := pathHasAnyTerm(low, terms)
+		if !matches {
+			var err error
+			matches, err = inventoryDocMentionsTerms(ctx, snap, file.Path, terms)
+			if err != nil {
+				return nil, truncations, err
+			}
+		}
+		if matches {
 			out = append(out, file.Path)
 		}
 	}
@@ -235,7 +249,7 @@ func inventoryAssetPaths(root string, files []analyze.File, terms []string, migr
 		})
 		out = out[:limit:limit]
 	}
-	return out, truncations
+	return out, truncations, nil
 }
 
 // inventoryPathLooksLikeMigration reports whether a lowercase path carries
@@ -256,20 +270,19 @@ func pathHasAnyTerm(low string, terms []string) bool {
 
 // inventoryDocMentionsTerms reads one documentation file (bounded by the
 // shared scan line bound) and reports whether it mentions any boundary
-// term. Read failures count as a miss: docs evidence degrades to
-// path-only matching.
-func inventoryDocMentionsTerms(absPath string, terms []string) bool {
-	lines, _, err := readLines(context.Background(), absPath)
+// term. Missing capture and cancellation propagate to the inventory caller.
+func inventoryDocMentionsTerms(ctx context.Context, snap analyze.Snapshot, path string, terms []string) (bool, error) {
+	lines, _, err := readSourceLines(ctx, snap, path)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, line := range lines {
 		low := strings.ToLower(line.text)
 		if pathHasAnyTerm(low, terms) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // inventoryTests lists the sibling test files for each owner, deduplicated

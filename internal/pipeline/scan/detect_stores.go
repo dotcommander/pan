@@ -2,13 +2,14 @@ package scan
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // accessReadWrite marks a store that is both read and written.
@@ -28,8 +29,8 @@ const accessReadWrite = "r/w"
 //   - os.MkdirAll(path, ..)  → Store, access "w"
 //   - os.Rename(_, path)     → Store, access "w" (atomic replacement)
 //   - persistence imports (database/sql, pgx, …) → datastore Store, access "r/w"
-func detectStores(root string, phases []spec.Phase) ([]spec.Store, []spec.Phase) {
-	scan := newStoreScan(root, phases)
+func detectStores(root string, phases []spec.Phase, view *ranking.GoSource) ([]spec.Store, []spec.Phase) {
+	scan := newStoreScan(root, phases, view)
 	for _, rel := range scan.allFiles() {
 		scan.scanFile(rel)
 	}
@@ -40,6 +41,7 @@ func detectStores(root string, phases []spec.Phase) ([]spec.Store, []spec.Phase)
 // being augmented with embedded files, the chip-label lookup, the writer
 // accumulation keyed by store name, and the file→phase index.
 type storeScan struct {
+	view      *ranking.GoSource
 	root      string
 	phases    []spec.Phase
 	out       []spec.Phase
@@ -49,7 +51,7 @@ type storeScan struct {
 }
 
 // newStoreScan prepares the scan state over the given phases.
-func newStoreScan(root string, phases []spec.Phase) *storeScan {
+func newStoreScan(root string, phases []spec.Phase, view *ranking.GoSource) *storeScan {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 	filePhase := make(map[string]int)
@@ -59,6 +61,7 @@ func newStoreScan(root string, phases []spec.Phase) *storeScan {
 		}
 	}
 	return &storeScan{
+		view:      view,
 		root:      root,
 		phases:    phases,
 		out:       out,
@@ -90,12 +93,12 @@ func (s *storeScan) scanFile(rel string) {
 	abs := filepath.Join(s.root, rel)
 
 	// Pattern 1: //go:embed — scan raw bytes (AST drops these).
-	_, embedPaths := detectEmbeds(abs, s.root)
+	_, embedPaths := detectEmbeds(abs, s.root, s.view)
 	s.addEmbedPaths(rel, embedPaths)
 
 	// Patterns 2-4: AST-based.
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, abs, nil, 0)
+	fset := s.view.FileSet
+	f, err := s.view.Syntax(abs)
 	if err != nil {
 		return
 	}

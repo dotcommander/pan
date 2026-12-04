@@ -3,7 +3,6 @@ package improve
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/refevidence"
 )
 
 const (
@@ -41,11 +41,11 @@ func BuildCandidatePacket(ctx context.Context, root string, exclude []string) (C
 		return CandidatePacket{SkippedSignals: []string{candidateNoGoFiles}}, nil
 	}
 
-	corpora, err := candidateCorpora(ctx, snapshot)
+	corpora, err := refevidence.NewGo(ctx, snapshot)
 	if err != nil {
 		return CandidatePacket{}, err
 	}
-	if corpora.source == "" && corpora.tests == "" {
+	if !corpora.HasGoFiles() {
 		return CandidatePacket{SkippedSignals: []string{candidateNoGoFiles}}, nil
 	}
 	candidates, err := candidateSymbols(ctx, snapshot, corpora)
@@ -69,68 +69,31 @@ type packetCandidate struct {
 	kind      string
 }
 
-type candidateCorpus struct {
-	source string
-	tests  string
-}
-
-func candidateCorpora(ctx context.Context, snapshot analyze.Snapshot) (candidateCorpus, error) {
-	var source, tests strings.Builder
+func candidateSymbols(ctx context.Context, snapshot analyze.Snapshot, index *refevidence.Index) ([]packetCandidate, error) {
+	contents := make(map[string][]string, len(snapshot.Files))
 	for _, file := range snapshot.Files {
 		if err := ctx.Err(); err != nil {
-			return candidateCorpus{}, err
+			return nil, err
 		}
-		if file.Language != analyze.LanguageGo {
-			continue
-		}
-		contents, err := os.ReadFile(filepath.Join(snapshot.Root, filepath.FromSlash(file.Path)))
-		if err != nil {
-			return candidateCorpus{}, fmt.Errorf("read candidate source %s: %w", file.Path, err)
-		}
-		if strings.HasSuffix(file.Path, "_test.go") {
-			tests.Write(contents)
-		} else {
-			source.Write(contents)
-		}
-		if strings.HasSuffix(file.Path, "_test.go") {
-			tests.WriteByte('\n')
-		} else {
-			source.WriteByte('\n')
-		}
-	}
-	return candidateCorpus{source: source.String(), tests: tests.String()}, nil
-}
-
-func candidateSymbols(ctx context.Context, snapshot analyze.Snapshot, corpora candidateCorpus) ([]packetCandidate, error) {
-	contents, err := candidateFileContents(snapshot)
-	if err != nil {
-		return nil, err
-	}
-	return rankCandidateSymbols(ctx, snapshot, contents, corpora)
-}
-
-func candidateFileContents(snapshot analyze.Snapshot) (map[string]string, error) {
-	contents := make(map[string]string, len(snapshot.Files))
-	for _, file := range snapshot.Files {
 		if file.Language != analyze.LanguageGo || strings.HasSuffix(file.Path, "_test.go") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(snapshot.Root, filepath.FromSlash(file.Path)))
-		if err != nil {
-			return nil, fmt.Errorf("read candidate source %s: %w", file.Path, err)
+		data, ok := snapshot.Source(file.Path)
+		if !ok {
+			return nil, fmt.Errorf("captured candidate source %s unavailable", file.Path)
 		}
-		contents[file.Path] = string(data)
+		contents[file.Path] = strings.Split(string(data), "\n")
 	}
-	return contents, nil
+	return rankCandidateSymbols(ctx, snapshot, contents, index)
 }
 
-func rankCandidateSymbols(ctx context.Context, snapshot analyze.Snapshot, contents map[string]string, corpora candidateCorpus) ([]packetCandidate, error) {
+func rankCandidateSymbols(ctx context.Context, snapshot analyze.Snapshot, contents map[string][]string, index *refevidence.Index) ([]packetCandidate, error) {
 	out := make([]packetCandidate, 0)
 	for _, symbol := range snapshot.Symbols {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		candidate, ok := candidateFromSymbol(symbol, contents, corpora)
+		candidate, ok := candidateFromSymbol(symbol, contents, index)
 		if !ok {
 			continue
 		}
@@ -151,7 +114,7 @@ func rankCandidateSymbols(ctx context.Context, snapshot analyze.Snapshot, conten
 	return out, nil
 }
 
-func candidateFromSymbol(symbol analyze.Symbol, contents map[string]string, corpora candidateCorpus) (packetCandidate, bool) {
+func candidateFromSymbol(symbol analyze.Symbol, contents map[string][]string, index *refevidence.Index) (packetCandidate, bool) {
 	if (symbol.Kind != candidateFunction && symbol.Kind != candidateMethod) || strings.HasSuffix(symbol.Location.Path, "_test.go") {
 		return packetCandidate{}, false
 	}
@@ -159,7 +122,8 @@ func candidateFromSymbol(symbol analyze.Symbol, contents map[string]string, corp
 	if !ok {
 		return packetCandidate{}, false
 	}
-	refs := lexicalReferences(corpora.source, symbol.Name) - 1
+	counts := index.ASCII(symbol.Name)
+	refs := counts.Source - 1
 	if refs < 0 {
 		refs = 0
 	}
@@ -168,7 +132,7 @@ func candidateFromSymbol(symbol analyze.Symbol, contents map[string]string, corp
 		name:      symbol.Name,
 		line:      symbol.Location.Line,
 		refs:      refs,
-		testRefs:  lexicalReferences(corpora.tests, symbol.Name),
+		testRefs:  counts.Tests,
 		bodyLines: symbol.EndLine - symbol.Location.Line + 1,
 		snippet:   candidateSnippet(content, symbol.Location.Line),
 		exported:  symbol.Exported,
@@ -213,24 +177,7 @@ func candidatePacket(candidates []packetCandidate) CandidatePacket {
 	return packet
 }
 
-func lexicalReferences(corpus, name string) int {
-	count := 0
-	for _, word := range strings.FieldsFunc(corpus, func(r rune) bool {
-		return !candidateWordRune(r)
-	}) {
-		if word == name {
-			count++
-		}
-	}
-	return count
-}
-
-func candidateWordRune(r rune) bool {
-	return r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
-}
-
-func candidateSnippet(contents string, line int) string {
-	lines := strings.Split(contents, "\n")
+func candidateSnippet(lines []string, line int) string {
 	if line <= 0 || line > len(lines) {
 		return ""
 	}

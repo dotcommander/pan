@@ -2,26 +2,27 @@ package scan
 
 import (
 	"bufio"
-	"os"
+	"bytes"
 	"path/filepath"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // detectEmbeds reads a file line-by-line and extracts //go:embed directives.
 // Returns map[storeName]Writer and the list of resolved (relative-to-root)
 // file paths matching the embed patterns.
-func detectEmbeds(path, root string) (map[string]spec.Writer, []string) {
+func detectEmbeds(path, root string, view *ranking.GoSource) (map[string]spec.Writer, []string) {
 	result := make(map[string]spec.Writer)
-	f, err := os.Open(path)
+	data, err := view.ReadFile(path)
 	if err != nil {
 		return result, nil
 	}
-	defer func() { _ = f.Close() }()
 
-	scan := embedScan{srcDir: filepath.Dir(path), root: root, writers: result}
-	scanner := bufio.NewScanner(f)
+	scan := embedScan{view: view, srcDir: filepath.Dir(path), root: root, writers: result}
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "//go:embed ") {
@@ -33,6 +34,7 @@ func detectEmbeds(path, root string) (map[string]spec.Writer, []string) {
 
 // embedScan accumulates the embed stores and resolved file paths of one file.
 type embedScan struct {
+	view    *ranking.GoSource
 	srcDir  string
 	root    string
 	writers map[string]spec.Writer
@@ -64,7 +66,7 @@ func (s *embedScan) bindVarName(scanner *bufio.Scanner, embedPat string) {
 // resolvePattern resolves one embed pattern relative to the scanned file's
 // directory and records the root-relative matches.
 func (s *embedScan) resolvePattern(embedPat string) {
-	matches, err := filepath.Glob(filepath.Join(s.srcDir, embedPat))
+	matches, err := s.view.Glob(filepath.Join(s.srcDir, embedPat))
 	if err != nil {
 		return
 	}

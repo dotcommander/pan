@@ -13,19 +13,22 @@ import (
 )
 
 func TestFlowDocumentsFromStdin(t *testing.T) {
-	t.Parallel()
+	// Changing the working directory isolates the stdout sentinel from the checkout.
+	t.Chdir(t.TempDir())
 	for _, command := range []string{"validate", "review", "render"} {
 		t.Run(command, func(t *testing.T) {
-			t.Parallel()
 			var out bytes.Buffer
 			deps := newTestDeps(&out)
 			deps.In = strings.NewReader("title: Streamed\nphases:\n  - name: Process\n    stages:\n      - label: run\n")
-			args := []string{"flow", command, "-"}
+			args := []string{"--standalone", "flow", command, "-"}
 			if command != "validate" {
 				args = append(args, "-o", "-")
 			}
 			if err := cli.Run(context.Background(), args, deps); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := os.Lstat("-"); !os.IsNotExist(err) {
+				t.Fatalf("stdout sentinel exists or cannot be inspected: %v", err)
 			}
 			if command == "render" && !strings.Contains(out.String(), "<!DOCTYPE html>") {
 				t.Fatalf("expected HTML: %s", out.String())
@@ -68,7 +71,7 @@ func TestFlowReviewMarkdownFile(t *testing.T) {
 	t.Parallel()
 	output := filepath.Join(t.TempDir(), "review.md")
 	var out bytes.Buffer
-	if err := cli.Run(context.Background(), []string{"flow", "review", pipelineSpec(t, "paper.yaml"), "-o", output}, newTestDeps(&out)); err != nil {
+	if err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "flow", "review", pipelineSpec(t, "paper.yaml"), "-o", output}, newTestDeps(&out)); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(output)

@@ -35,7 +35,7 @@ func checkPath(p string) bool {
 `)
 
 	phases := []spec.Phase{{Name: "Engine", Files: []string{rel}, Stages: nil}}
-	got := fillEmptyPhases(dir, phases, 10)
+	got := fillEmptyPhases(dir, phases, 10, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.GreaterOrEqual(t, len(got[0].Stages), 2)
@@ -64,7 +64,7 @@ func bigFunc() {
 
 	existing := spec.Stage{Chip: &spec.Chip{Label: "Existing"}}
 	phases := []spec.Phase{{Name: "Engine", Files: []string{"engine.go"}, Stages: []spec.Stage{existing}}}
-	got := fillEmptyPhases(dir, phases, 10)
+	got := fillEmptyPhases(dir, phases, 10, testSource(t, dir))
 
 	require.Len(t, got[0].Stages, 1)
 	assert.Equal(t, "Existing", got[0].Stages[0].Chip.Label)
@@ -91,7 +91,7 @@ func bigEnough() int {
 `)
 
 	phases := []spec.Phase{{Name: "Tiny", Files: []string{rel}, Stages: nil}}
-	got := fillEmptyPhases(dir, phases, 10)
+	got := fillEmptyPhases(dir, phases, 10, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	var labels []string
@@ -137,7 +137,7 @@ func beta() int {
 `)
 
 	phases := []spec.Phase{{Name: "Mixed", Files: []string{rel}, Stages: nil}}
-	got := fillEmptyPhases(dir, phases, 10)
+	got := fillEmptyPhases(dir, phases, 10, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.GreaterOrEqual(t, len(got[0].Stages), 3)

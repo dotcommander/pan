@@ -23,6 +23,7 @@ func TestReviewSourcesPreservesStandalonePackets(t *testing.T) {
 	})
 	snap := goSnapshot(root, "cmd/api/main.go", "internal/api/handler.go", "internal/api/handler_test.go", "internal/plain.go")
 	snap.Files = append(snap.Files, analyze.File{Path: "src/main.py", Language: analyze.LanguagePython})
+	snap = captureFixture(snap)
 	for _, tc := range []struct {
 		name    string
 		options ReviewSourceOptions
@@ -97,7 +98,9 @@ func TestReviewSourcesRetainsTruncationAndReadErrors(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReviewSources(ctx, snap, ReviewSourceOptions{}); err == nil || !strings.Contains(err.Error(), "scan risk source cmd/main.go") {
+	delete(snap.Captured, "cmd/main.go")
+	snap.GoSyntax = nil
+	if _, err := ReviewSources(ctx, snap, ReviewSourceOptions{}); err == nil || !strings.Contains(err.Error(), "capture missing") {
 		t.Fatalf("missing source error = %v", err)
 	}
 }

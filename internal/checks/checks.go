@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 const Schema = "pan.scan.checks/v1"
@@ -198,12 +200,9 @@ func resolveTarget(root, target string) (resolvedRoot, resolvedTarget, display s
 	if err != nil {
 		return "", "", "", nil, fmt.Errorf("resolve check target %q: %w", target, err)
 	}
-	rel, err := filepath.Rel(resolvedRoot, resolvedTarget)
+	rel, err := repo.RelativePath(resolvedRoot, resolvedTarget)
 	if err != nil {
-		return "", "", "", nil, fmt.Errorf("relativize check target: %w", err)
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", "", nil, fmt.Errorf("check target %q is outside repository root", target)
+		return "", "", "", nil, fmt.Errorf("check target %q is outside repository root: %w", target, err)
 	}
 	info, err = os.Stat(resolvedTarget)
 	if err != nil {

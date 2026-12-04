@@ -4,9 +4,10 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"github.com/dotcommander/pan/internal/config"
 	"strings"
 	"testing"
+
+	"github.com/dotcommander/pan/internal/config"
 )
 
 func TestInspectCallerCancellation(t *testing.T) {
@@ -39,11 +40,3 @@ type nopWriteCloser struct{}
 
 func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
 func (nopWriteCloser) Close() error                { return nil }
-func TestRetainedStderrDrains(t *testing.T) {
-	t.Parallel()
-	writer := retainedStderr{limit: 4}
-	n, err := writer.Write([]byte("123456789"))
-	if err != nil || n != 9 || string(writer.data) != "1234" || !writer.truncated {
-		t.Fatal("stderr capture failed")
-	}
-}

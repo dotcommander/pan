@@ -31,10 +31,10 @@ func TestCustomPatternSelectorsScopeRulesToPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := RiskWithCustomPatterns(context.Background(), analyze.Snapshot{Root: root, Files: []analyze.File{
+	report, err := RiskWithCustomPatterns(context.Background(), captureFixture(analyze.Snapshot{Root: root, Files: []analyze.File{
 		{Path: "cmd/worker.go", Language: analyze.LanguageGo},
 		{Path: "internal/handler.go", Language: analyze.LanguageGo},
-	}}, 0, &patterns)
+	}}), 0, &patterns)
 	if err != nil {
 		t.Fatal(err)
 	}

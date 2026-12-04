@@ -13,6 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 // resetWorkDir removes one work directory and recreates it empty. The
@@ -41,58 +44,49 @@ func extractArchive(ctx context.Context, mirror, commit, dst string) (bool, erro
 	if _, err := exec.LookPath("git"); err != nil {
 		return false, errors.New("git is not installed")
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", mirror, "archive", "--format=tar", commit)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return false, err
-	}
-	if err := cmd.Start(); err != nil {
-		return false, err
-	}
-	reader := tar.NewReader(io.LimitReader(stdout, maxArchiveBytes))
-	files := 0
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			_ = cmd.Wait()
-			return true, fmt.Errorf("read archive: %w", err)
-		}
-		target, safe := archiveTarget(dst, header.Name)
-		if !safe {
-			_ = cmd.Wait()
-			return true, fmt.Errorf("archive entry %q escapes work directory", header.Name)
-		}
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				_ = cmd.Wait()
-				return true, err
+	cmd := gitexec.Command(mirror, "archive", "--format=tar", commit)
+	started := false
+	_, err := gitexec.Read(ctx, cmd, ownedprocess.Limits{StdoutBytes: int(maxArchiveBytes), StderrBytes: 4096}, func(stdout io.Reader) error {
+		started = true
+		reader := tar.NewReader(stdout)
+		files := 0
+		for {
+			header, err := reader.Next()
+			if errors.Is(err, io.EOF) {
+				break
 			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				_ = cmd.Wait()
-				return true, err
+			if err != nil {
+				return fmt.Errorf("read archive: %w", err)
 			}
-			if err := writeBounded(target, reader, header.Size); err != nil {
-				_ = cmd.Wait()
-				return true, err
+			target, safe := archiveTarget(dst, header.Name)
+			if !safe {
+				return fmt.Errorf("archive entry %q escapes work directory", header.Name)
 			}
-			files++
-		default:
-			// Symlinks, submodules, and device entries are skipped; Pan
-			// analysis ignores symlinks anyway.
+			switch header.Typeflag {
+			case tar.TypeDir:
+				if err := os.MkdirAll(target, 0o755); err != nil {
+					return err
+				}
+			case tar.TypeReg:
+				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+					return err
+				}
+				if err := writeBounded(target, reader, header.Size); err != nil {
+					return err
+				}
+				files++
+			}
 		}
-	}
-	if err := cmd.Wait(); err != nil {
-		return true, fmt.Errorf("git archive: %w", err)
-	}
-	if files == 0 {
-		return true, errors.New("archive is empty")
-	}
-	return true, nil
+		// Read trailing archive padding so Git's exit status is authoritative.
+		if _, err := io.Copy(io.Discard, stdout); err != nil {
+			return err
+		}
+		if files == 0 {
+			return errors.New("archive is empty")
+		}
+		return nil
+	})
+	return started, err
 }
 
 // archiveTarget resolves one archive entry name under dst, rejecting

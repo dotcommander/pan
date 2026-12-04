@@ -7,9 +7,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
-	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -17,7 +14,9 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"golang.org/x/mod/modfile"
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 const impactBlobLimit = 1 << 20
@@ -140,38 +139,20 @@ func impactModule(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", fmt.Errorf("module source unavailable")
 	}
-	f, err := modfile.Parse("go.mod", data, nil)
-	if err != nil {
-		return "", err
-	}
-	if f.Module == nil {
+	module := repo.ModulePathBytes(data)
+	if module == "" {
 		return "", fmt.Errorf("module declaration unavailable")
 	}
-	return f.Module.Mod.Path, nil
+	return module, nil
 }
 
 // impactGit bounds stdout while retaining context cancellation and local-only reads.
 func impactGit(ctx context.Context, root string, limit int64, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
-	stdout, err := cmd.StdoutPipe()
+	result, err := gitexec.Run(ctx, gitexec.Command(root, args...), ownedprocess.Limits{StdoutBytes: int(limit)})
 	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	data, readErr := io.ReadAll(io.LimitReader(stdout, limit+1))
-	if readErr != nil || int64(len(data)) > limit {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("Git read exceeded bounded output or failed")
-	}
-	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("local Git %s failed: %w", args[0], err)
 	}
-	return data, nil
+	return result.Stdout, nil
 }
 
 func impactBaseSources(ctx context.Context, root, commit, dir string) (map[string][]byte, error) {

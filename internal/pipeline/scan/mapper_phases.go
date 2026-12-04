@@ -7,7 +7,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // keyInternalSpec is the group key of the dedicated spec-package phase.
@@ -25,7 +26,7 @@ const keySuppress = "__suppress__"
 //	internal/<pkg>/ → phase named after pkg
 //	pkg/<pkg>/   → phase named after pkg
 //	root .go files → phase named after module base
-func groupPhases(ranked []symbols.RankedFile, root string, cfg Config) []spec.Phase {
+func groupPhases(ranked []ranking.GoRankedFile, root string, cfg Config, view *ranking.GoSource) []spec.Phase {
 	groupMap, order := assignGroups(ranked, root)
 	slices.SortFunc(order, func(a, b string) int {
 		return groupSortOrder(a) - groupSortOrder(b)
@@ -33,7 +34,7 @@ func groupPhases(ranked []symbols.RankedFile, root string, cfg Config) []spec.Ph
 
 	phases := make([]spec.Phase, 0, len(order))
 	for _, key := range order {
-		phases = append(phases, buildPhase(key, groupMap[key], root, cfg))
+		phases = append(phases, buildPhase(key, groupMap[key], root, cfg, view))
 	}
 
 	// Merge down to maxPhases if needed.
@@ -45,8 +46,8 @@ func groupPhases(ranked []symbols.RankedFile, root string, cfg Config) []spec.Ph
 
 // assignGroups maps every non-test ranked file to its group key, returning
 // the file groups plus their first-seen order.
-func assignGroups(ranked []symbols.RankedFile, root string) (map[string][]symbols.RankedFile, []string) {
-	groupMap := make(map[string][]symbols.RankedFile)
+func assignGroups(ranked []ranking.GoRankedFile, root string) (map[string][]ranking.GoRankedFile, []string) {
+	groupMap := make(map[string][]ranking.GoRankedFile)
 	var order []string // first-seen order
 	for _, rf := range ranked {
 		rel := relPath(root, rf.Path)
@@ -89,9 +90,9 @@ func specGroupKey(rel string) string {
 }
 
 // buildPhase derives one pipeline phase from a file group.
-func buildPhase(key string, files []symbols.RankedFile, root string, cfg Config) spec.Phase {
+func buildPhase(key string, files []ranking.GoRankedFile, root string, cfg Config, view *ranking.GoSource) spec.Phase {
 	filePaths := make([]string, 0, len(files))
-	var allSymbols []symbols.Symbol
+	var allSymbols []ranking.GoSymbol
 	for _, rf := range files {
 		filePaths = append(filePaths, relPath(root, rf.Path))
 		allSymbols = append(allSymbols, rf.Symbols...)
@@ -197,7 +198,7 @@ func pkgBaseName(key string) string {
 // falls back to PhaseKindUnknown when no match is found. The match table
 // is loaded from data/kind_table.yaml (embedded) and overlaid with
 // ~/.config/Pan/kind_table.yaml if present. See kind_table.go.
-func inferKind(pkg string, _ []symbols.Symbol) spec.PhaseKind {
+func inferKind(pkg string, _ []ranking.GoSymbol) spec.PhaseKind {
 	// cmd/<name>/ groups always boot — the base name is the binary name, not "cmd".
 	if strings.HasPrefix(strings.ToLower(pkg), "cmd/") {
 		return spec.PhaseKindBoot

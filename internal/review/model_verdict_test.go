@@ -171,7 +171,10 @@ func TestModelDocumentV2RoundTripAndV1Compatibility(t *testing.T) {
 func TestCapturedHashesIgnoreLiveFiles(t *testing.T) {
 	t.Parallel()
 	// The hash owner reads only the captured map, including an explicitly empty file.
-	hashes := CapturedContentHashes(analyze.Snapshot{Captured: map[string][]byte{"empty.go": {}}})
+	hashes, err := CapturedContentHashes(analyze.Snapshot{Files: []analyze.File{{Path: "empty.go"}}, Captured: map[string][]byte{"empty.go": {}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if hashes["empty.go"] != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" || len(hashes) != 1 {
 		t.Fatalf("hashes = %#v", hashes)
 	}

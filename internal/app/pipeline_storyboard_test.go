@@ -52,7 +52,7 @@ func TestPipelineStoryboardRefreshFailureHelper(t *testing.T) {
 		return
 	}
 	root := os.Getenv("PAN_STORYBOARD_REFRESH_ROOT")
-	output, err := spec.ScanOutputPath(root)
+	output, err := spec.ScanOutputPath(spec.ProjectName(root))
 	if err != nil {
 		t.Fatal(err)
 	}

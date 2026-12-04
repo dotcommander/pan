@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 type modelScoreCache struct {
@@ -28,21 +28,6 @@ func resolveModelCacheDir(o ModelOptions) (ModelOptions, error) {
 	}
 	o.CacheDir = filepath.Join(dir, "pan", "review")
 	return o, nil
-}
-
-// ContentHashes returns SHA-256 identities for readable snapshot files. The
-// cache key changes whenever a candidate's source bytes change.
-func ContentHashes(root string, files []analyze.File) map[string]string {
-	hashes := make(map[string]string, len(files))
-	for _, file := range files {
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file.Path)))
-		if err != nil {
-			continue
-		}
-		sum := sha256.Sum256(data)
-		hashes[file.Path] = hex.EncodeToString(sum[:])
-	}
-	return hashes
 }
 
 func cacheKey(o ModelOptions, row ReadItem) string {
@@ -108,11 +93,15 @@ func persistDiskCache(o ModelOptions, cache *modelScoreCache) {
 
 // CapturedContentHashes binds model cache reuse to the bytes admitted by the
 // snapshot, independent of subsequent live-file changes.
-func CapturedContentHashes(snap analyze.Snapshot) map[string]string {
-	hashes := make(map[string]string, len(snap.Captured))
-	for path, data := range snap.Captured {
+func CapturedContentHashes(snap analyze.Snapshot) (map[string]string, error) {
+	hashes := make(map[string]string, len(snap.Files))
+	for _, file := range snap.Files {
+		data, ok := snap.Source(file.Path)
+		if !ok {
+			return nil, fmt.Errorf("hash source capture missing: %s", file.Path)
+		}
 		sum := sha256.Sum256(data)
-		hashes[path] = hex.EncodeToString(sum[:])
+		hashes[file.Path] = hex.EncodeToString(sum[:])
 	}
-	return hashes
+	return hashes, nil
 }

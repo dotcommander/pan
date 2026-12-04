@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 var binaryVersionPattern = regexp.MustCompile(`(?m)^(?:var|const) binaryVersion = "v([0-9]+\.[0-9]+\.[0-9]+)"$`)
@@ -121,31 +121,7 @@ func githubRepository(remote string) (string, error) {
 }
 
 func writeFileAtomic(path string, content []byte, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".release-*")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if err := temp.Chmod(mode); err != nil {
-		temp.Close()
-		return err
-	}
-	if _, err := temp.Write(content); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tempPath, path)
+	return atomicfile.WriteWithOptions(path, content, mode, atomicfile.Options{ParentMode: 0o755, ExactMode: true})
 }
 
 func nulPaths(raw string) []string {

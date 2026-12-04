@@ -6,7 +6,7 @@ import (
 	"io"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 func writePipelineDocument(root *Root, deps Deps, data []byte) error {

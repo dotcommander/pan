@@ -1,11 +1,10 @@
 package scan
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // dispatchInfo holds the detected per-command metadata from detectDispatchShape.
@@ -34,17 +33,17 @@ var newCmdPattern = regexp.MustCompile(`func (?:new|New)\w+Cmd\(`)
 // Cobra shapes: first internal/commands with newXCmd constructors, then a
 // flat cmd/ package with cobra.Command literals. It returns nil when neither
 // shape is present.
-func cobraFallbackCommandFiles(root, modulePath string) map[string]string {
+func cobraFallbackCommandFiles(root, modulePath string, view *ranking.GoSource) map[string]string {
 	cmdDir := filepath.Join(root, "cmd")
-	if _, err := os.Stat(cmdDir); err != nil {
+	if _, err := view.ReadDir(cmdDir); err != nil {
 		return nil
 	}
 	commandsDir := filepath.Join(root, "internal", "commands")
-	commandFiles, err := findCommandFiles(commandsDir)
+	commandFiles, err := findCommandFiles(commandsDir, view)
 	if err == nil && len(commandFiles) >= 3 {
 		return commandFiles
 	}
-	if cmdCommands := findCobraCommandsInCmd(root, modulePath); len(cmdCommands) >= 3 {
+	if cmdCommands := findCobraCommandsInCmd(root, modulePath, view); len(cmdCommands) >= 3 {
 		return cmdCommands
 	}
 	return nil
@@ -56,9 +55,9 @@ func cobraFallbackCommandFiles(root, modulePath string) map[string]string {
 //
 // Returns (info, true) when the pattern is detected, (empty, false) otherwise.
 // If go.mod is absent, returns (empty, false) — fall through to flat shape.
-func detectDispatchShape(root string, ranked []symbols.RankedFile) (dispatchInfo, bool) {
+func detectDispatchShape(root string, ranked []ranking.GoRankedFile, view *ranking.GoSource) (dispatchInfo, bool) {
 	// 1. Require go.mod to resolve module-relative import paths.
-	modulePath, ok := readModulePath(root)
+	modulePath, ok := readModulePath(root, view)
 	if !ok {
 		return dispatchInfo{}, false
 	}
@@ -66,18 +65,18 @@ func detectDispatchShape(root string, ranked []symbols.RankedFile) (dispatchInfo
 	// 2. Prefer the root package main stdlib-flag shape. It deliberately only
 	// considers the repository root, so nested package-main tools (such as
 	// release helpers) cannot become sequential application phases.
-	commandFiles, commandLocalFiles := findStdlibFlagCommandFiles(root)
+	commandFiles, commandLocalFiles := findStdlibFlagCommandFiles(root, view)
 
 	// 3. Preserve the existing Cobra shapes as fallbacks.
 	if len(commandFiles) < 3 {
-		commandFiles = cobraFallbackCommandFiles(root, modulePath)
+		commandFiles = cobraFallbackCommandFiles(root, modulePath, view)
 	}
 	if len(commandFiles) < 3 {
 		return dispatchInfo{}, false
 	}
 
 	// 4. Build import graph: importPath → []file-relative-paths.
-	// RankedFile.FileSymbols.ImportPath is the Go import path; Imports are import paths.
+	// RankedFile.GoFileSymbols.ImportPath is the Go import path; Imports are import paths.
 	importGraph := buildImportGraph(ranked, root)
 
 	// 5. For each command, union the import closures of its dispatcher entry

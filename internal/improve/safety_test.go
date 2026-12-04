@@ -3,6 +3,7 @@ package improve
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -215,22 +216,20 @@ func TestHistoryRejectsCorruptLedger(t *testing.T) {
 	}
 }
 
-func TestHistoryReadsSQLiteWhenJSONLIsAbsent(t *testing.T) {
+func TestHistoryRequiresImporterWhenJSONLIsAbsent(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
-	history := NewHistory(HistoryPath(stateDir))
-	if err := history.Append(Record{RunType: RunTypeRefactor, RepoPath: "/repos/demo", Success: true, Outcome: string(OutcomeSuccess)}); err != nil {
+	history := NewHistory(HistoryPath(t.TempDir()))
+	if err := os.WriteFile(historyDBPath(history.Path()), []byte("legacy sqlite"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(history.Path()); err != nil {
-		t.Fatal(err)
+	if _, err := history.Load(); err == nil || !strings.Contains(err.Error(), "pan-history-import --sqlite") {
+		t.Fatalf("Load error = %v", err)
 	}
-	records, err := history.Load()
-	if err != nil {
-		t.Fatal(err)
+	if err := history.Append(Record{}); err == nil || !strings.Contains(err.Error(), "pan-history-import --sqlite") {
+		t.Fatalf("Append error = %v", err)
 	}
-	if len(records) != 1 || records[0].RepoPath != "/repos/demo" {
-		t.Fatalf("SQLite recovery records = %+v", records)
+	if _, err := os.Stat(history.Path()); !os.IsNotExist(err) {
+		t.Fatalf("append shadowed legacy history: %v", err)
 	}
 }
 

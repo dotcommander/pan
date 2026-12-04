@@ -1,11 +1,10 @@
 package improve
 
 import (
+	"context"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -59,60 +58,16 @@ func isNeverDelete(name string) bool {
 // top-level declarations with zero references in any Go file, tests
 // included. Results are sorted by file then name for determinism.
 func DetectDeadSymbols(root string, exclude []string) ([]DeadSymbol, error) {
-	files, err := listGoFiles(root, exclude)
+	return DetectDeadSymbolsContext(context.Background(), root, exclude)
+}
+
+// DetectDeadSymbolsContext captures a complete inventory before counting.
+func DetectDeadSymbolsContext(ctx context.Context, root string, exclude []string) ([]DeadSymbol, error) {
+	index, err := captureModule(ctx, root, exclude)
 	if err != nil {
 		return nil, err
 	}
-	fset := token.NewFileSet()
-	index, err := indexModule(files, fset)
-	if err != nil {
-		return nil, err
-	}
-	dead := collectDeadSymbols(root, files, fset, index)
-	sort.Slice(dead, func(i, j int) bool {
-		if dead[i].File != dead[j].File {
-			return dead[i].File < dead[j].File
-		}
-		return dead[i].Name < dead[j].Name
-	})
-	return dead, nil
-}
-
-// moduleIndex is the whole-module lexical index behind dead-symbol
-// detection: every parsed file plus identifier occurrence and top-level
-// declaration counts.
-type moduleIndex struct {
-	parsed       map[string]*ast.File
-	references   map[string]int
-	declarations map[string]int
-}
-
-// indexModule parses every file and counts identifier occurrences and
-// top-level declarations across the module in one pass.
-func indexModule(files []string, fset *token.FileSet) (*moduleIndex, error) {
-	index := &moduleIndex{
-		parsed:       make(map[string]*ast.File, len(files)),
-		references:   make(map[string]int),
-		declarations: make(map[string]int),
-	}
-	for _, path := range files {
-		src, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		file, err := parser.ParseFile(fset, path, src, 0)
-		if err != nil {
-			return nil, err
-		}
-		index.parsed[path] = file
-		countReferences(file, index.references)
-		for _, decl := range file.Decls {
-			for _, candidate := range declCandidates(decl, dummyCandidate) {
-				index.declarations[candidate.Name]++
-			}
-		}
-	}
-	return index, nil
+	return index.deadSymbols(), nil
 }
 
 // collectDeadSymbols returns the dead declarations of every non-test file,
@@ -229,26 +184,18 @@ func deletableName(name string) bool {
 	return !unicode.IsUpper(first)
 }
 
-// countReferences adds every identifier occurrence (including selector
-// suffixes and struct field names — deliberately conservative) to counts.
-func countReferences(file *ast.File, counts map[string]int) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		if ident, ok := n.(*ast.Ident); ok && ident.Name != "_" && ident.Name != "." {
-			counts[ident.Name]++
-		}
-		return true
-	})
-}
-
 // listGoFiles returns every .go file under root, excluding configured
 // directories, sorted for determinism.
-func listGoFiles(root string, exclude []string) ([]string, error) {
+func listGoFilesContext(ctx context.Context, root string, exclude []string) ([]string, error) {
 	skip := make(map[string]bool, len(exclude))
 	for _, e := range exclude {
 		skip[filepath.ToSlash(filepath.Clean(e))] = true
 	}
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
 			return walkErr
 		}

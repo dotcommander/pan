@@ -8,7 +8,7 @@ import (
 )
 
 func TestBuildTrimsChipSubtitleBeforeComposingStageLabel(t *testing.T) {
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Subtitle",
 		Phases: []spec.Phase{{
 			Name: "Run",
@@ -27,7 +27,7 @@ func TestBuildTrimsChipSubtitleBeforeComposingStageLabel(t *testing.T) {
 }
 
 func TestBuildJoinsOptionalBranchAndTargetLabelParts(t *testing.T) {
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Parts",
 		Phases: []spec.Phase{{
 			Name: "Dispatch",
@@ -77,7 +77,7 @@ func TestBuildIncludesExternalSourceProvenanceAndSnippet(t *testing.T) {
 		"func RunExternal() {}",
 	})
 
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "External",
 		Phases: []spec.Phase{{
 			Name: "Callout",
@@ -113,7 +113,7 @@ func TestBuildIncludesExternalSourceProvenanceAndSnippet(t *testing.T) {
 }
 
 func TestBuildInfersStageRoles(t *testing.T) {
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Roles",
 		Phases: []spec.Phase{{
 			Name: "Boot",

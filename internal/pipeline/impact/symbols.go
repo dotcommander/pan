@@ -2,23 +2,20 @@ package impact
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/pipeline/scan"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
-func goSymbolFiles(root, target string, ranked []symbols.RankedFile) []string {
+func goSymbolFiles(root, target string, ranked []ranking.GoRankedFile, source *ranking.GoSource) []string {
 	topLevel := make(map[string]bool)
 	fields := make(map[string]bool)
 	for _, rf := range ranked {
-		addSymbolFileMatch(root, target, rf, topLevel, fields)
+		addSymbolFileMatch(root, target, rf, topLevel, fields, source)
 	}
 	if len(topLevel) > 0 {
 		return sortedKeys(topLevel)
@@ -26,15 +23,14 @@ func goSymbolFiles(root, target string, ranked []symbols.RankedFile) []string {
 	return sortedKeys(fields)
 }
 
-func addSymbolFileMatch(root, target string, ranked symbols.RankedFile, topLevel, fields map[string]bool) {
-	if ranked.FileSymbols == nil || (ranked.Language != "" && ranked.Language != analyze.LanguageGo) {
+func addSymbolFileMatch(root, target string, ranked ranking.GoRankedFile, topLevel, fields map[string]bool, source *ranking.GoSource) {
+	if ranked.GoFileSymbols == nil || (ranked.Language != "" && ranked.Language != analyze.LanguageGo) {
 		return
 	}
-	path := ranked.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
+	if source == nil {
+		return
 	}
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	file, err := source.Syntax(ranked.Path)
 	if err != nil {
 		return
 	}
@@ -91,29 +87,31 @@ func structHasField(structure *ast.StructType, target string) bool {
 // declaration through its imported package, then projects those functions onto
 // the dispatcher command closures. It deliberately requires both package alias
 // and symbol-name agreement to avoid same-name matches from unrelated imports.
-func goImportedSymbolCommands(root, target string, symbolFiles []string) []string {
-	targetPackages := symbolPackages(root, symbolFiles)
+func goImportedSymbolCommands(root, target string, symbolFiles []string, source *ranking.GoSource) []string {
+	targetPackages := symbolPackages(symbolFiles, source)
 	if len(targetPackages) == 0 {
 		return nil
 	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
+	commands := make(map[string]bool)
+	if source == nil {
 		return nil
 	}
-	commands := make(map[string]bool)
-	for _, entry := range entries {
-		addImportedSymbolCommands(root, target, targetPackages, entry, commands)
+	for _, path := range source.Paths() {
+		if filepath.Dir(path) != "." || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		addImportedSymbolCommands(root, target, targetPackages, path, commands, source)
 	}
 	return sortedKeys(commands)
 }
 
-func symbolPackages(root string, symbolFiles []string) map[string]bool {
+func symbolPackages(symbolFiles []string, source *ranking.GoSource) map[string]bool {
 	packages := make(map[string]bool)
+	if source == nil {
+		return packages
+	}
 	for _, filePath := range symbolFiles {
-		if !filepath.IsAbs(filePath) {
-			filePath = filepath.Join(root, filePath)
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), filePath, nil, parser.PackageClauseOnly)
+		file, err := source.Syntax(filePath)
 		if err == nil {
 			packages[file.Name.Name] = true
 		}
@@ -121,11 +119,8 @@ func symbolPackages(root string, symbolFiles []string) map[string]bool {
 	return packages
 }
 
-func addImportedSymbolCommands(root, target string, packages map[string]bool, entry os.DirEntry, commands map[string]bool) {
-	if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") {
-		return
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, entry.Name()), nil, parser.SkipObjectResolution)
+func addImportedSymbolCommands(root, target string, packages map[string]bool, path string, commands map[string]bool, source *ranking.GoSource) {
+	file, err := source.Syntax(path)
 	if err != nil || file.Name.Name != "main" {
 		return
 	}
@@ -136,7 +131,7 @@ func addImportedSymbolCommands(root, target string, packages map[string]bool, en
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
 		if ok && function.Recv == nil && functionReferencesTarget(function, target, aliases) {
-			addReachedCommands(root, function.Name.Name, commands)
+			addReachedCommands(root, function.Name.Name, commands, source)
 		}
 	}
 }
@@ -176,8 +171,8 @@ func functionReferencesTarget(function *ast.FuncDecl, target string, aliases map
 	return found
 }
 
-func addReachedCommands(root, function string, commands map[string]bool) {
-	reached, ok := scan.CommandsReachingFunction(root, function)
+func addReachedCommands(root, function string, commands map[string]bool, source *ranking.GoSource) {
+	reached, ok := scan.CommandsReachingFunction(root, function, source)
 	if !ok {
 		return
 	}

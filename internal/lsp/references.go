@@ -7,38 +7,52 @@ import (
 )
 
 // ReferenceResult is a bounded semantic reference query. Result keeps the
-// typed unavailable contract used by Query; TestOnly is true only when at
-// least one reference was returned and every reference is from a Go test.
+// typed unavailable contract used by Query; TestOnly requires a complete answer.
 type ReferenceResult struct {
 	Result   QueryResult
 	TestOnly bool
 }
 
-// References resolves identifier references at a one-based source line. It
-// starts and shuts down the configured local language server for this query,
-// exactly as Service.Query does. A missing server or unsupported language is
-// returned as a typed unavailable Result rather than a process error.
+// References resolves identifier references using a single owned session.
 func (s *Service) References(ctx context.Context, root, file string, line int, identifier string) (ReferenceResult, error) {
+	var result ReferenceResult
+	err := s.WithSession(ctx, root, nil, func(session *Session) error {
+		var err error
+		result, err = session.References(ctx, file, line, identifier)
+		return err
+	})
+	return result, err
+}
+
+// References resolves positions from the same document bytes used for didOpen.
+func (s *Session) References(ctx context.Context, file string, line int, identifier string) (ReferenceResult, error) {
 	absFile, err := filepath.Abs(file)
 	if err != nil {
 		return ReferenceResult{}, err
 	}
-	zeroLine, column, err := SourcePosition(absFile, line, identifier)
+	base := QueryResult{Status: "unavailable", Capability: CapabilityRefs, File: absFile}
+	env, ok := s.service.resolveQueryEnv(&base, absFile, s.source)
+	if !ok {
+		return ReferenceResult{Result: base}, nil
+	}
+	content := env.content
+	zeroLine, column, err := SourcePositionBytes(content, line, identifier)
 	if err != nil {
 		return ReferenceResult{}, err
 	}
-	result, err := s.Query(ctx, root, QueryRequest{Capability: CapabilityRefs, File: absFile, Line: zeroLine, Column: column})
+	result, err := s.Query(ctx, QueryRequest{Capability: CapabilityRefs, File: absFile, Line: zeroLine, Column: column, content: content, hasContent: true})
 	if err != nil {
 		return ReferenceResult{}, err
 	}
-	refs := result.Locations
-	if len(refs) == 0 {
-		return ReferenceResult{Result: result}, nil
+	answer := ReferenceResult{Result: result}
+	if len(result.Locations) == 0 || len(result.Truncations) > 0 {
+		return answer, nil
 	}
-	for _, ref := range refs {
+	for _, ref := range result.Locations {
 		if !strings.HasSuffix(ref.Path, "_test.go") {
-			return ReferenceResult{Result: result}, nil
+			return answer, nil
 		}
 	}
-	return ReferenceResult{Result: result, TestOnly: true}, nil
+	answer.TestOnly = true
+	return answer, nil
 }

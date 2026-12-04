@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 )
@@ -53,7 +53,7 @@ func (c FlowScanCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.
 
 	output := c.Output
 	if output == "" {
-		output, err = spec.ScanOutputPath(target)
+		output, err = spec.ScanOutputPath(result.ProjectName)
 		if err != nil {
 			return fmt.Errorf("resolve output path: %w", err)
 		}

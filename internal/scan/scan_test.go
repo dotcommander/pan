@@ -28,7 +28,7 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 func goSnapshot(root string, rels ...string) analyze.Snapshot {
 	snap := analyzeFiles(makeGoFiles(rels...)...)
 	snap.Root = root
-	return snap
+	return captureFixture(snap)
 }
 
 func makeGoFiles(rels ...string) []analyze.File {
@@ -131,7 +131,7 @@ func TestReadLinesReportsLineBound(t *testing.T) {
 	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lines, truncated, err := readLines(t.Context(), file)
+	lines, truncated, err := readLines(t.Context(), strings.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,4 +181,19 @@ func TestIsTestPathCoversJSTestConventions(t *testing.T) {
 			t.Errorf("isTestPath(%q) = true, want false", p)
 		}
 	}
+}
+
+// captureFixture models the admitted capture produced by analyze.Build.
+func captureFixture(snap analyze.Snapshot) analyze.Snapshot {
+	snap.Captured = make(map[string][]byte)
+	paths := []string{"go.mod"}
+	for _, file := range snap.Files {
+		paths = append(paths, file.Path)
+	}
+	for _, path := range paths {
+		if data, err := os.ReadFile(filepath.Join(snap.Root, filepath.FromSlash(path))); err == nil {
+			snap.Captured[path] = data
+		}
+	}
+	return snap
 }

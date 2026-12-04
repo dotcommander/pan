@@ -64,7 +64,7 @@ func TestBuildAndRenderTextIncludesStoryboardSections(t *testing.T) {
 		Coverage: &spec.Coverage{Represented: 1, Total: 2, Missing: []string{"internal/missing.go"}},
 	}
 
-	sb := Build(s, root, "")
+	sb := buildFixture(t, s, root, "")
 	got := string(RenderText(sb))
 	for _, want := range []string{
 		"STORYBOARD: Example",
@@ -134,7 +134,7 @@ func renderedJSONStoryboard(t *testing.T) (Storyboard, string) {
 		Coverage: &spec.Coverage{Represented: 3, Total: 3},
 	}
 
-	data, err := RenderJSON(Build(s, root, ""))
+	data, err := RenderJSON(buildFixture(t, s, root, ""))
 	if err != nil {
 		t.Fatalf("RenderJSON: %v", err)
 	}

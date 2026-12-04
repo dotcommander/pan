@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/dotcommander/pan/internal/config"
 	"time"
+
+	"github.com/dotcommander/pan/internal/config"
 )
 
 // RefactorSchema stamps every refactor run report.
@@ -186,7 +187,7 @@ func baselineCoverageFloorReason(result TestResult, floor float64) string {
 
 func proposeRefactorAttempt(ctx context.Context, copyDir string, opts RefactorOptions, feedback string, attempt int) (*Proposal, error) {
 	audit := BuildAuditContext(ctx, copyDir, opts.Exclude)
-	if proposal, settled, err := deterministicProposal(copyDir, opts, attempt); err != nil {
+	if proposal, settled, err := deterministicProposal(ctx, copyDir, opts, attempt); err != nil {
 		return nil, err
 	} else if settled {
 		return proposal, nil
@@ -220,11 +221,11 @@ func proposeRefactorAttempt(ctx context.Context, copyDir string, opts RefactorOp
 // reports whether its proposal settles this attempt without the provider:
 // always when no proposer is configured, and on DeadSymbolsFirst's first
 // attempt when the deterministic pass found changes.
-func deterministicProposal(copyDir string, opts RefactorOptions, attempt int) (*Proposal, bool, error) {
+func deterministicProposal(ctx context.Context, copyDir string, opts RefactorOptions, attempt int) (*Proposal, bool, error) {
 	if opts.Proposer != nil && (!opts.DeadSymbolsFirst || attempt != 0) {
 		return nil, false, nil
 	}
-	proposal, err := ProposeDeadCode(copyDir, opts.Exclude)
+	proposal, err := ProposeDeadCodeContext(ctx, copyDir, opts.Exclude)
 	if err != nil {
 		return nil, false, fmt.Errorf("deterministic proposal: %w", err)
 	}

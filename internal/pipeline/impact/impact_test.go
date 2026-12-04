@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -81,7 +81,7 @@ func sampleSpec() *spec.Spec {
 
 func TestImpactAnalyze_DirectFileMatchInPrelude(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "internal/config/config.go", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "internal/config/config.go", nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, "internal/config/config.go", res.Target)
@@ -104,7 +104,7 @@ func TestImpactAnalyze_DirectFileMatchInPrelude(t *testing.T) {
 
 func TestImpactAnalyze_CommandLaneIsolation(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "internal/export/transform.go", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "internal/export/transform.go", nil)
 	require.NoError(t, err)
 
 	require.Len(t, res.DirectPhases, 1)
@@ -122,7 +122,7 @@ func TestImpactAnalyze_CommandLaneIsolation(t *testing.T) {
 
 func TestImpactAnalyze_StageMatchAndStoreImpact(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "parseItems", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "parseItems", nil)
 	require.NoError(t, err)
 
 	require.Len(t, res.DirectPhases, 1)
@@ -140,7 +140,7 @@ func TestImpactAnalyze_StageMatchAndStoreImpact(t *testing.T) {
 
 func TestImpactAnalyze_StoreTarget(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "cache.db", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "cache.db", nil)
 	require.NoError(t, err)
 
 	// parseItems writes cache.db -> direct phase Process
@@ -158,8 +158,8 @@ func TestImpactAnalyze_StoreTarget(t *testing.T) {
 
 func TestImpactAnalyze_UnmodeledFileIsUnknown(t *testing.T) {
 	s := sampleSpec()
-	ranked := []symbols.RankedFile{{FileSymbols: &symbols.FileSymbols{Path: "internal/shared/flags.go", Language: "go"}}}
-	res, err := Analyze(context.Background(), s, "/root", "internal/shared/flags.go", ranked)
+	ranked := []ranking.GoRankedFile{{GoFileSymbols: &ranking.GoFileSymbols{Path: "internal/shared/flags.go", Language: "go"}}}
+	res, err := analyzeFixture(context.Background(), s, "/root", "internal/shared/flags.go", ranked)
 	require.NoError(t, err)
 	assert.Equal(t, "unknown", res.Severity)
 	assert.NotEmpty(t, res.Matches)
@@ -174,8 +174,8 @@ func TestImpactAnalyze_UnexportedGoSymbol(t *testing.T) {
 	path := filepath.Join(root, "main.go")
 	require.NoError(t, os.WriteFile(path, []byte("package main\n\nfunc resolveProvider() {}\n"), 0o600))
 	s := &spec.Spec{Phases: []spec.Phase{{Name: "Run", Files: []string{"main.go"}}}}
-	ranked := []symbols.RankedFile{{FileSymbols: &symbols.FileSymbols{Path: "main.go", Language: "go"}}}
-	res, err := Analyze(context.Background(), s, root, "resolveProvider", ranked)
+	ranked := []ranking.GoRankedFile{{GoFileSymbols: &ranking.GoFileSymbols{Path: "main.go", Language: "go"}}}
+	res, err := analyzeFixture(context.Background(), s, root, "resolveProvider", ranked)
 	require.NoError(t, err)
 	assert.Equal(t, "isolated", res.Severity)
 	require.Len(t, res.DirectPhases, 1)
@@ -191,9 +191,9 @@ func TestImpactAnalyze_SymbolTakesPrecedenceOverSameNamedPhase(t *testing.T) {
 			{Name: "Runtime", Files: []string{"provider.go"}},
 		},
 	}
-	ranked := []symbols.RankedFile{{FileSymbols: &symbols.FileSymbols{Path: "provider.go", Language: "go"}}}
+	ranked := []ranking.GoRankedFile{{GoFileSymbols: &ranking.GoFileSymbols{Path: "provider.go", Language: "go"}}}
 
-	res, err := Analyze(context.Background(), s, root, "Provider", ranked)
+	res, err := analyzeFixture(context.Background(), s, root, "Provider", ranked)
 	require.NoError(t, err)
 	require.Len(t, res.DirectPhases, 1)
 	assert.Equal(t, "Runtime", res.DirectPhases[0].Name)
@@ -208,9 +208,9 @@ func TestImpactAnalyze_SymbolDoesNotInferCallersFromPhaseOrder(t *testing.T) {
 		{Name: "Provider", Files: []string{"provider.go"}},
 		{Name: "Output", Files: []string{"output.go"}},
 	}}
-	ranked := []symbols.RankedFile{{FileSymbols: &symbols.FileSymbols{Path: "provider.go", Language: "go"}}}
+	ranked := []ranking.GoRankedFile{{GoFileSymbols: &ranking.GoFileSymbols{Path: "provider.go", Language: "go"}}}
 
-	res, err := Analyze(context.Background(), s, root, "resolveProvider", ranked)
+	res, err := analyzeFixture(context.Background(), s, root, "resolveProvider", ranked)
 	require.NoError(t, err)
 	require.Len(t, res.DirectPhases, 1)
 	assert.Empty(t, res.DownstreamPhases)
@@ -221,7 +221,7 @@ func TestImpactAnalyze_StoreWriterMayUsePhaseName(t *testing.T) {
 		Phases: []spec.Phase{{Name: "Cache", Files: []string{"cache.go"}}},
 		Stores: []spec.Store{{Name: "models-dev.json", Writers: []spec.Writer{{Stage: "Cache", Access: "w"}}}},
 	}
-	res, err := Analyze(context.Background(), s, "/root", "models-dev.json", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "models-dev.json", nil)
 	require.NoError(t, err)
 	require.Len(t, res.DirectPhases, 1)
 	assert.Equal(t, "Cache", res.DirectPhases[0].Name)
@@ -230,7 +230,7 @@ func TestImpactAnalyze_StoreWriterMayUsePhaseName(t *testing.T) {
 
 func TestImpactAnalyze_StageNamesRequireExactMatch(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "Config", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "Config", nil)
 	require.NoError(t, err)
 	assert.Empty(t, res.DirectPhases)
 	assert.Equal(t, "none", res.Severity)
@@ -246,7 +246,7 @@ func TestImpactAnalyze_StoreStageNamesAreCaseSensitive(t *testing.T) {
 		}}},
 		Stores: []spec.Store{{Name: "catalog.json", Writers: []spec.Writer{{Stage: "load", Access: "r"}}}},
 	}
-	res, err := Analyze(context.Background(), s, "/root", "catalog.json", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "catalog.json", nil)
 	require.NoError(t, err)
 	require.Len(t, res.DownstreamPhases, 1)
 	assert.Equal(t, "Catalog", res.DownstreamPhases[0].Name)
@@ -265,9 +265,9 @@ func TestImpactAnalyze_FieldSymbolConnectsResolvedStore(t *testing.T) {
 			SourceSymbols: []string{"cachePath"},
 		}}}},
 	}
-	ranked := []symbols.RankedFile{{FileSymbols: &symbols.FileSymbols{Path: "cache.go", Language: "go"}}}
+	ranked := []ranking.GoRankedFile{{GoFileSymbols: &ranking.GoFileSymbols{Path: "cache.go", Language: "go"}}}
 
-	res, err := Analyze(context.Background(), s, root, "cachePath", ranked)
+	res, err := analyzeFixture(context.Background(), s, root, "cachePath", ranked)
 	require.NoError(t, err)
 	require.Contains(t, res.AffectedStores, "~/.config/app/cache.json")
 	require.Len(t, res.DirectPhases, 1)
@@ -318,12 +318,12 @@ func runGamma() {}
 			{Name: "gamma", Phases: []spec.Phase{{Name: "Gamma"}}},
 		},
 	}
-	ranked := []symbols.RankedFile{
-		{FileSymbols: &symbols.FileSymbols{Path: "main.go", Language: "go"}},
-		{FileSymbols: &symbols.FileSymbols{Path: "internal/provider/provider.go", Language: "go"}},
+	ranked := []ranking.GoRankedFile{
+		{GoFileSymbols: &ranking.GoFileSymbols{Path: "main.go", Language: "go"}},
+		{GoFileSymbols: &ranking.GoFileSymbols{Path: "internal/provider/provider.go", Language: "go"}},
 	}
 
-	res, err := Analyze(context.Background(), s, root, "Provider", ranked)
+	res, err := analyzeFixture(context.Background(), s, root, "Provider", ranked)
 	require.NoError(t, err)
 	require.Equal(t, []string{"alpha"}, res.AffectedCommands)
 	directNames := make([]string, 0, len(res.DirectPhases))
@@ -335,7 +335,7 @@ func runGamma() {}
 
 func TestImpactAnalyze_TextAndMarkdown(t *testing.T) {
 	s := sampleSpec()
-	res, err := Analyze(context.Background(), s, "/root", "internal/export/writer.go", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "internal/export/writer.go", nil)
 	require.NoError(t, err)
 
 	text := res.Text()
@@ -371,7 +371,7 @@ func TestImpactAnalyze_LoopDownstream(t *testing.T) {
 	// Match "process.go" which is in "Process" (ordinal 3).
 	// In a non-loop system, "Fetch" (ordinal 2) would NOT be downstream.
 	// But in a loop body, "Process" re-enters "Fetch" on the next iteration!
-	res, err := Analyze(context.Background(), s, "/root", "process.go", nil)
+	res, err := analyzeFixture(context.Background(), s, "/root", "process.go", nil)
 	require.NoError(t, err)
 	require.Len(t, res.DirectPhases, 1)
 	assert.Equal(t, "Process", res.DirectPhases[0].Name)
@@ -382,4 +382,42 @@ func TestImpactAnalyze_LoopDownstream(t *testing.T) {
 	}
 	assert.Contains(t, downstreamNames, "Fetch", "Loop body phase Fetch should be downstream on next iteration")
 	assert.Contains(t, downstreamNames, "Done", "Post phase Done should be downstream")
+}
+
+func TestAnalyzeCapturedSourceAfterReplacement(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "provider.go")
+	require.NoError(t, os.WriteFile(path, []byte("package main\nfunc Original() {}\n"), 0o600))
+	view := ranking.NewGo(root, ranking.GoConfig{})
+	require.NoError(t, view.Build(t.Context()))
+	require.NoError(t, os.WriteFile(path, []byte("package main\nfunc Replacement() {}\n"), 0o600))
+	s := &spec.Spec{Phases: []spec.Phase{{Name: "provider", Files: []string{"*.go"}}}}
+	result, err := Analyze(t.Context(), s, root, "Original", view.Ranked(), view.Source())
+	require.NoError(t, err)
+	require.Len(t, result.Matches, 1)
+	require.Equal(t, TargetTypeSymbol, result.Matches[0].Type)
+	require.Equal(t, "Original", result.Matches[0].Name)
+	require.Len(t, result.DirectPhases, 1)
+	require.NoError(t, os.Remove(path))
+	deleted, err := Analyze(t.Context(), s, root, "Original", view.Ranked(), view.Source())
+	require.NoError(t, err)
+	require.Equal(t, result, deleted)
+}
+
+func analyzeFixture(ctx context.Context, s *spec.Spec, root, target string, ranked []ranking.GoRankedFile) (*Result, error) {
+	source, _ := ranking.NewGoSource(ctx, root)
+	return Analyze(ctx, s, root, target, ranked, source)
+}
+
+func TestCapturedPhaseGlobIncludesDirectories(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, "internal", "worker")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "worker.go"), []byte("package worker\n"), 0o600))
+	view, err := ranking.NewGoSource(t.Context(), root)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "internal")))
+	require.Equal(t, []string{filepath.Join("internal", "worker")}, expandGlobFiles("internal/*", root, view))
 }

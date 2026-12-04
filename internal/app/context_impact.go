@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/ranking"
+	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/scan"
 )
@@ -39,20 +39,9 @@ func impactRelativePath(root, file string) (string, error) {
 	if strings.TrimSpace(file) == "" {
 		return "", errors.New("file is required")
 	}
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return "", err
-	}
-	fileAbs := file
-	if !filepath.IsAbs(fileAbs) {
-		fileAbs = filepath.Join(rootAbs, fileAbs)
-	}
-	rel, err := filepath.Rel(rootAbs, fileAbs)
-	if err != nil {
-		return "", err
-	}
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, err := repo.RelativePath(root, file)
+	if err != nil || rel == "." {
 		return "", fmt.Errorf("file %q is outside repository root", file)
 	}
-	return filepath.ToSlash(filepath.Clean(rel)), nil
+	return rel, nil
 }

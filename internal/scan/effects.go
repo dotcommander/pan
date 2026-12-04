@@ -159,6 +159,9 @@ func Effects(ctx context.Context, snap analyze.Snapshot, top int) (EffectsReport
 // non-test Go files in the snapshot. Kind filtering happens before the
 // per-file hit cap and file limit, preserving matching evidence.
 func EffectsWithOptions(ctx context.Context, snap analyze.Snapshot, options EffectsOptions) (EffectsReport, error) {
+	if err := snap.EnsureGoSyntax(ctx); err != nil {
+		return EffectsReport{}, err
+	}
 	if err := options.Validate(); err != nil {
 		return EffectsReport{}, err
 	}
@@ -167,7 +170,7 @@ func EffectsWithOptions(ctx context.Context, snap analyze.Snapshot, options Effe
 	kindFiles := map[string][]string{}
 	var truncations []Truncation
 	for _, file := range snap.Files {
-		scanned, err := scanEffectsFile(ctx, snap.Root, file, options, patterns)
+		scanned, err := scanEffectsFile(ctx, snap, file, options, patterns)
 		if err != nil {
 			return EffectsReport{}, err
 		}
@@ -242,11 +245,6 @@ func scanEffectLines(lines []sourceLine, patterns []effectPattern) []Effect {
 // the bounded source span, the source packet retains its established heuristic
 // fallback instead of dropping an otherwise useful lead.
 func scanEffects(language string, lines []sourceLine, patterns []effectPattern) []Effect {
-	if language == analyze.LanguageGo {
-		if effects, err := scanGoEffects(lines, patterns); err == nil {
-			return effects
-		}
-	}
 	source := make([]string, 0, len(lines))
 	for _, line := range lines {
 		source = append(source, line.text)

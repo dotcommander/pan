@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // ─── detectFanouts ────────────────────────────────────────────────────────────
@@ -18,11 +20,11 @@ import (
 //
 // A second pass appends an HTTP fanout to phases that produced none in the
 // first pass.
-func detectFanouts(root string, phases []spec.Phase) []spec.Phase {
+func detectFanouts(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
-	out = insertChipFanouts(root, out)
-	out = appendFallbackHTTPFanout(root, out)
+	out = insertChipFanouts(root, out, view)
+	out = appendFallbackHTTPFanout(root, out, view)
 	return out
 }
 
@@ -36,10 +38,10 @@ type fanoutInsertion struct {
 // insertChipFanouts runs the four fanout patterns against functions whose
 // names match chip labels, splicing the resulting fanout stages after the
 // matching chips.
-func insertChipFanouts(root string, phases []spec.Phase) []spec.Phase {
+func insertChipFanouts(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := phases
 	for pi, phase := range out {
-		files, fset := parseGoFiles(root, phase.Files)
+		files, fset := parseGoFiles(root, phase.Files, view)
 		if len(files) == 0 {
 			continue
 		}
@@ -119,13 +121,13 @@ func spliceFanouts(stages []spec.Stage, insertions []fanoutInsertion) []spec.Sta
 // appendFallbackHTTPFanout scans for HTTP handler registrations in any
 // function, even if it did not match a chip label. Only phases that did not
 // already get an HTTP fanout from the chip pass receive one.
-func appendFallbackHTTPFanout(root string, phases []spec.Phase) []spec.Phase {
+func appendFallbackHTTPFanout(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := phases
 	for pi, phase := range out {
 		if phaseHasHTTPFanout(phase) {
 			continue
 		}
-		if fo := firstHTTPFanout(root, phase.Files); fo != nil {
+		if fo := firstHTTPFanout(root, phase.Files, view); fo != nil {
 			out[pi].Stages = append(out[pi].Stages, spec.Stage{Fanout: fo})
 		}
 	}
@@ -145,8 +147,8 @@ func phaseHasHTTPFanout(phase spec.Phase) bool {
 
 // firstHTTPFanout returns the first HTTP-routes fanout found in any function
 // of the given files, preferring plain registrations over routing closures.
-func firstHTTPFanout(root string, files []string) *spec.Fanout {
-	parsed, fset := parseGoFiles(root, files)
+func firstHTTPFanout(root string, files []string, view *ranking.GoSource) *spec.Fanout {
+	parsed, fset := parseGoFiles(root, files, view)
 	for _, f := range parsed {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -178,7 +180,7 @@ type cmdMode struct {
 
 // detectEmitFork scans for cobra commands with distinct output modes (file write vs HTTP)
 // and inserts a Fork in the Emit phase when exactly two such commands exist.
-func detectEmitFork(root string, phases []spec.Phase) []spec.Phase {
+func detectEmitFork(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
@@ -194,7 +196,7 @@ func detectEmitFork(root string, phases []spec.Phase) []spec.Phase {
 		return out
 	}
 
-	modes := commandOutputModes(root, phases)
+	modes := commandOutputModes(root, phases, view)
 	if !hasFileAndHTTPModes(modes) {
 		return out
 	}
@@ -207,7 +209,7 @@ func detectEmitFork(root string, phases []spec.Phase) []spec.Phase {
 
 // commandOutputModes classifies the output mode of every target of every
 // subcommand fanout across the phases.
-func commandOutputModes(root string, phases []spec.Phase) []cmdMode {
+func commandOutputModes(root string, phases []spec.Phase, view *ranking.GoSource) []cmdMode {
 	var modes []cmdMode
 	for _, p := range phases {
 		for _, s := range p.Stages {
@@ -215,7 +217,7 @@ func commandOutputModes(root string, phases []spec.Phase) []cmdMode {
 				continue
 			}
 			for _, t := range s.Fanout.Targets {
-				if mode := detectOutputMode(root, phases, t.Label); mode != "" {
+				if mode := detectOutputMode(root, phases, t.Label, view); mode != "" {
 					modes = append(modes, cmdMode{name: t.Flag, mode: mode})
 				}
 			}

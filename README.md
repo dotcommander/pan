@@ -10,6 +10,8 @@ brew install dotcommander/tap/pan
 
 To build from a Pan checkout, run `just build` with Go 1.26 or newer and a C toolchain. Use `./pan` in place of `pan` in the examples below.
 
+**Upgrading from SQLite-only improve history?** Starting with Pan v0.13.0, the runtime reads JSONL only. Use the [standalone history importer](tools/history-import/README.md) before running improve commands against a legacy SQLite ledger. An existing JSONL ledger needs no migration.
+
 ## Try it in your repository
 
 ```sh

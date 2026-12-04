@@ -2,19 +2,20 @@ package scan
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // fillEmptyPhases populates Stages for any phase that has Files but no Stages.
 // This happens when splitLargePhases creates sub-phases from clusters that
 // contain no exported symbols — extractStages returns nothing, leaving Stages nil.
-func fillEmptyPhases(root string, phases []spec.Phase, maxStages int) []spec.Phase {
+func fillEmptyPhases(root string, phases []spec.Phase, maxStages int, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
@@ -22,7 +23,7 @@ func fillEmptyPhases(root string, phases []spec.Phase, maxStages int) []spec.Pha
 		if len(phase.Stages) > 0 || len(phase.Files) == 0 {
 			continue
 		}
-		stages, truncated := extractASTStages(root, phase.Files, maxStages)
+		stages, truncated := extractASTStages(root, phase.Files, maxStages, view)
 		out[i].Stages = stages
 		out[i].TruncatedCount = truncated
 	}
@@ -46,12 +47,12 @@ type funcEntry struct {
 	sourceLine int    // 1-based line number of function declaration
 }
 
-func extractASTStages(root string, relPaths []string, maxStages int) ([]spec.Stage, int) {
-	fset := token.NewFileSet()
+func extractASTStages(root string, relPaths []string, maxStages int, view *ranking.GoSource) ([]spec.Stage, int) {
+	fset := view.FileSet
 	seen := make(map[string]bool)
 	var entries []funcEntry
 	for _, rel := range relPaths {
-		entries = append(entries, fileFuncEntries(fset, root, rel, seen)...)
+		entries = append(entries, fileFuncEntries(fset, root, rel, seen, view)...)
 	}
 
 	slices.SortFunc(entries, compareFuncEntries)
@@ -83,11 +84,11 @@ func extractASTStages(root string, relPaths []string, maxStages int) ([]spec.Sta
 // every non-trivial (bodyLines >= 5) function body it declares. Test files
 // and unparseable files contribute nothing; the first occurrence of each
 // function name wins.
-func fileFuncEntries(fset *token.FileSet, root, rel string, seen map[string]bool) []funcEntry {
+func fileFuncEntries(fset *token.FileSet, root, rel string, seen map[string]bool, view *ranking.GoSource) []funcEntry {
 	if strings.HasSuffix(rel, "_test.go") {
 		return nil
 	}
-	f, err := parser.ParseFile(fset, filepath.Join(root, rel), nil, parser.ParseComments)
+	f, err := view.Syntax(filepath.Join(root, rel))
 	if err != nil {
 		return nil
 	}

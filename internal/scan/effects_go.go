@@ -2,25 +2,17 @@ package scan
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"strings"
 )
 
 // scanGoEffects uses Go's parser so effect evidence identifies the concrete
 // operation and distinguishes AST-confirmed leads from heuristic fallback.
-func scanGoEffects(lines []sourceLine, patterns []effectPattern) ([]Effect, error) {
-	source := make([]string, 0, len(lines))
-	for _, line := range lines {
-		source = append(source, line.text)
-	}
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, "effects.go", strings.Join(source, "\n"), parser.SkipObjectResolution)
-	if err != nil {
-		return nil, err
-	}
+func scanGoEffects(parsed *ast.File, fset *token.FileSet, lines []sourceLine, patterns []effectPattern) []Effect {
 	var effects []Effect
 	ast.Inspect(parsed, func(node ast.Node) bool {
+		if node != nil && fset.Position(node.Pos()).Line > len(lines) {
+			return false
+		}
 		switch value := node.(type) {
 		case *ast.CallExpr:
 			op := goEffectOperation(value.Fun)
@@ -39,7 +31,7 @@ func scanGoEffects(lines []sourceLine, patterns []effectPattern) ([]Effect, erro
 			effects = append(effects, effect)
 		}
 	}
-	return normalizeEffects(effects), nil
+	return normalizeEffects(effects)
 }
 
 func goEffectOperation(expr ast.Expr) string {

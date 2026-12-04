@@ -3,14 +3,11 @@ package scan
 import (
 	"context"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path"
 	"slices"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/refevidence"
 )
 
 // maxOrphansPerBucket bounds each orphan list; totals stay observable
@@ -97,43 +94,24 @@ func Orphans(ctx context.Context, snap analyze.Snapshot, top int) (OrphanReport,
 // available and falls back to the conservative lexical evidence otherwise.
 func OrphansWithReferences(ctx context.Context, snap analyze.Snapshot, top int, lookup ReferenceLookup) (OrphanReport, error) {
 	generated := generatedPaths(snap.Files)
-	counts := map[string]*orphanCounts{}
-	get := func(name string) *orphanCounts {
-		entry, ok := counts[name]
-		if !ok {
-			entry = &orphanCounts{}
-			counts[name] = entry
-		}
-		return entry
+	evidence, err := refevidence.NewGoSyntax(ctx, snap)
+	if err != nil {
+		return OrphanReport{}, err
 	}
-
-	// One parse per Go file in the snapshot (tests included: their
-	// references classify as test-only).
-	fset := token.NewFileSet()
-	for _, file := range snap.Files {
-		if file.Language != analyze.LanguageGo {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return OrphanReport{}, err
-		}
-		idx := idxTest
-		if !isTestPath(file.Path) {
-			idx = idxNonTest
-		}
-		parsed, err := parser.ParseFile(fset, path.Join(snap.Root, filepathFromSlash(file.Path)), nil, 0)
-		if err != nil {
-			return OrphanReport{}, fmt.Errorf("scan orphans parse %s: %w", file.Path, err)
-		}
-		countReferences(parsed, get, idx)
+	if err := evidence.IndexGo(ctx); err != nil {
+		return OrphanReport{}, fmt.Errorf("scan orphans: %w", err)
 	}
 
 	candidates := orphanCandidates(snap, generated)
 	var zero, testOnly []OrphanCandidate
 	for _, candidate := range candidates {
-		entry := counts[candidate.Name]
-		if entry == nil {
-			entry = &orphanCounts{}
+		occurrences, declarations := evidence.AST(candidate.Name)
+		entry := &orphanCounts{occurrences: [2]int{occurrences.Source, occurrences.Tests}, decls: [2]int{declarations.Source, declarations.Tests}}
+		if !snap.Status.Complete {
+			continue
+		}
+		if info := snap.Status.Snapshot; info != nil && info.Freshness == "stale" {
+			continue
 		}
 		switch classifyOrphan(ctx, lookup, candidate, entry) {
 		case orphanZero:
@@ -236,52 +214,6 @@ func orphanCandidates(snap analyze.Snapshot, generated map[string]bool) []Orphan
 		})
 	}
 	return candidates
-}
-
-// countReferences adds every identifier occurrence in file to the counter
-// for name at idx, then adds one declaration count per top-level
-// declaration of that name. Occurrences minus declarations therefore count
-// references, with declaration sites in foreign packages (same-named
-// declarations) conservatively absorbed rather than misattributed.
-func countReferences(file *ast.File, get func(string) *orphanCounts, idx int) {
-	ast.Inspect(file, func(node ast.Node) bool {
-		if ident, ok := node.(*ast.Ident); ok && ident.Name != "_" && ident.Name != "." {
-			get(ident.Name).occurrences[idx]++
-		}
-		return true
-	})
-	for _, decl := range file.Decls {
-		for _, name := range declaredNames(decl) {
-			get(name).decls[idx]++
-		}
-	}
-}
-
-// declaredNames lists the top-level names declared by one declaration.
-// Method names are included; interface method and struct field names are
-// not declarations here, so they count as references.
-func declaredNames(decl ast.Decl) []string {
-	switch d := decl.(type) {
-	case *ast.FuncDecl:
-		return []string{d.Name.Name}
-	case *ast.GenDecl:
-		if d.Tok.String() == "import" {
-			return nil
-		}
-		var names []string
-		for _, spec := range d.Specs {
-			switch s := spec.(type) {
-			case *ast.TypeSpec:
-				names = append(names, s.Name.Name)
-			case *ast.ValueSpec:
-				for _, ident := range s.Names {
-					names = append(names, ident.Name)
-				}
-			}
-		}
-		return names
-	}
-	return nil
 }
 
 // generatedPaths indexes the snapshot's generated-file flags by path.

@@ -100,7 +100,7 @@ func (a *AgentServeState) rankedSnapshot(ctx context.Context) (analyze.Snapshot,
 		return analyze.Snapshot{}, nil, err
 	}
 	if a.ranked == nil {
-		a.ranked = ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{})
+		a.ranked = ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
 	}
 	// Map rendering filters and assigns detail levels in place. Do not expose
 	// cached slice, maps or nested slices to any request's mutable consumer.

@@ -1,15 +1,15 @@
 package scan
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 // DoctorSchema is stamped on every doctor report.
@@ -123,14 +123,8 @@ func countNonInfoDiagnostics(diags []analyze.Diagnostic) int {
 func gitAvailable(ctx context.Context, root string) bool {
 	probeCtx, cancel := context.WithTimeout(ctx, doctorGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(probeCtx, "git", "rev-parse", "--is-inside-work-tree")
-	cmd.Dir = root
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return false
-	}
-	return strings.TrimSpace(out.String()) == "true"
+	result, err := gitexec.Run(probeCtx, gitexec.Command(root, "rev-parse", "--is-inside-work-tree"), ownedprocess.Limits{StdoutBytes: 4096, StderrBytes: 4096})
+	return err == nil && strings.TrimSpace(string(result.Stdout)) == "true"
 }
 
 func sortedUniqueWarnings(warnings []string) []string {

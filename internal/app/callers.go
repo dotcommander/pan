@@ -22,7 +22,7 @@ func (s Service) Callers(ctx context.Context, root, selector string, depth int) 
 	if depth < 1 {
 		return snap, nil, errors.New("depth must be positive")
 	}
-	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{}), selector)
+	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{}), selector)
 	if err != nil {
 		return snap, nil, err
 	}

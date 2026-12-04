@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 const maxSnippetLen = 120
@@ -140,13 +141,17 @@ type DiffItem struct {
 }
 
 type sourceContext struct {
-	sourceRoot string
+	view *ranking.GoSource
 }
 
 // Build converts a scanned spec into a storyboard. sourceRoot may be empty; in
 // that case source snippets are omitted but file and line provenance remains.
-func Build(s *spec.Spec, sourceRoot, scanWarning string) Storyboard {
-	sources := sourceContext{sourceRoot: sourceRoot}
+func Build(s *spec.Spec, view *ranking.GoSource, scanWarning string) Storyboard {
+	sources := sourceContext{view: view}
+	var sourceRoot string
+	if view != nil {
+		sourceRoot = view.Root
+	}
 
 	out := Storyboard{
 		ProjectName: projectName(s.Title, sourceRoot),

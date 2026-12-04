@@ -17,7 +17,7 @@ func TestBuildAnnotatesSharedPipelinesForJSON(t *testing.T) {
 		{Name: "Route", Files: []string{"internal/commands/storyboard.go", "internal/scan/dispatcher.go", "internal/scan/fill.go"}},
 		{Name: "Kind", Files: []string{"internal/scan/mapper.go"}},
 	}
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Shared",
 		Commands: []spec.Command{
 			{Name: "map", Phases: append(append([]spec.Phase(nil), consumerPhases...), spec.Phase{Name: "Auditpacket"})},

@@ -10,7 +10,7 @@ import (
 	"github.com/dotcommander/pan/internal/pipeline/impact"
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // ImpactResult holds a resolved spec and its blast-radius analysis.
@@ -22,24 +22,38 @@ type ImpactResult struct {
 
 // PipelineImpact resolves or derives a spec, then analyzes the target's blast radius.
 func (s Service) PipelineImpact(ctx context.Context, target, specArg, repoRoot string) (ImpactResult, error) {
-	loaded, resolvedSpecPath, loadErr := s.impactSpec(ctx, specArg, repoRoot)
+	loaded, resolvedSpecPath, loadErr := s.impactSpec(specArg, repoRoot)
 	if loadErr != nil {
 		return ImpactResult{}, loadErr
 	}
-	sourceRoot := spec.ProjectRootForSpec(loaded, resolvedSpecPath, repoRoot)
-	index := symbols.New(sourceRoot, symbols.Config{})
-	var ranked []symbols.RankedFile
-	if buildErr := index.Build(ctx); buildErr == nil {
-		ranked = index.Ranked()
+	sourceRoot := repoRoot
+	if sourceRoot == "" {
+		sourceRoot = "."
 	}
-	analysis, err := impact.Analyze(ctx, loaded, sourceRoot, target, ranked)
+	if loaded != nil {
+		sourceRoot = spec.ProjectRootForSpec(loaded, resolvedSpecPath, repoRoot)
+	}
+	index := ranking.NewGo(sourceRoot, ranking.GoConfig{})
+	if err := index.Build(ctx); err != nil {
+		return ImpactResult{}, fmt.Errorf("capture impact source: %w", err)
+	}
+	if loaded == nil {
+		var err error
+		loaded, err = scan.ScanIndex(ctx, index, scan.Config{})
+		if err != nil {
+			return ImpactResult{}, fmt.Errorf("scan repository for impact: %w", err)
+		}
+		sourceRoot = index.Source().Root
+		loaded.Root = sourceRoot
+	}
+	analysis, err := impact.Analyze(ctx, loaded, sourceRoot, target, index.Ranked(), index.Source())
 	if err != nil {
 		return ImpactResult{}, fmt.Errorf("impact analysis: %w", err)
 	}
 	return ImpactResult{SpecPath: resolvedSpecPath, SourceRoot: sourceRoot, Analysis: analysis}, nil
 }
 
-func (s Service) impactSpec(ctx context.Context, specArg, repoRoot string) (*spec.Spec, string, error) {
+func (s Service) impactSpec(specArg, repoRoot string) (*spec.Spec, string, error) {
 	if specArg != "" {
 		loaded, path, err := loadPipelineSpec(specArg)
 		if err != nil {
@@ -71,14 +85,5 @@ func (s Service) impactSpec(ctx context.Context, specArg, repoRoot string) (*spe
 			return nil, "", fmt.Errorf("inspect impact spec %s: %w", cached, statErr)
 		}
 	}
-	loaded, err := scan.Scan(ctx, root, scan.Config{})
-	if err != nil {
-		return nil, "", fmt.Errorf("scan repository for impact: %w", err)
-	}
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return nil, "", fmt.Errorf("resolve repository: %w", err)
-	}
-	loaded.Root = absRoot
-	return loaded, candidate, nil
+	return nil, candidate, nil
 }

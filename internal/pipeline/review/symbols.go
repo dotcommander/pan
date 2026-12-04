@@ -5,7 +5,7 @@ import (
 	"regexp"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // exportedGoIdent matches an exported Go identifier: starts with uppercase.
@@ -13,10 +13,10 @@ var exportedGoIdent = regexp.MustCompile(`^[A-Z][a-zA-Z0-9_]*$`)
 
 // buildSymbolIndex builds a map of symbol name → list of absolute file paths
 // from the Pan ranked files.
-func buildSymbolIndex(root string, ranked []symbols.RankedFile) map[string][]string {
+func buildSymbolIndex(root string, ranked []ranking.GoRankedFile) map[string][]string {
 	idx := make(map[string][]string)
 	for _, rf := range ranked {
-		if rf.FileSymbols == nil {
+		if rf.GoFileSymbols == nil {
 			continue
 		}
 		for _, sym := range rf.Symbols {
@@ -38,10 +38,10 @@ func extractStageLabels(st spec.Stage) []string {
 
 // checkSymbolCoverage verifies that chip/fork/fanout labels matching exported
 // Go identifiers can be found in the Pan symbol index.
-func checkSymbolCoverage(s *spec.Spec, root string, symIdx map[string][]string) []Finding {
+func checkSymbolCoverage(s *spec.Spec, root string, symIdx map[string][]string, source *ranking.GoSource) []Finding {
 	var findings []Finding
 	for _, p := range s.AllPhases() {
-		phaseFiles := phaseFileSet(root, p)
+		phaseFiles := phaseFileSet(root, p, source)
 		for _, st := range p.Stages {
 			findings = append(findings, stageCoverageFindings(p, root, st, phaseFiles, symIdx)...)
 		}
@@ -51,22 +51,16 @@ func checkSymbolCoverage(s *spec.Spec, root string, symIdx map[string][]string) 
 
 // phaseFileSet expands one phase's file declarations, globs included, into a
 // set of absolute paths. Unmatched globs contribute nothing.
-func phaseFileSet(root string, p spec.Phase) map[string]bool {
+func phaseFileSet(root string, p spec.Phase, source *ranking.GoSource) map[string]bool {
 	phaseFiles := make(map[string]bool, len(p.Files))
 	for _, f := range p.Files {
-		abs := f
-		if !filepath.IsAbs(f) {
-			abs = filepath.Join(root, f)
-		}
 		if spec.HasGlobMeta(f) {
-			if matches, err := filepath.Glob(abs); err == nil {
-				for _, m := range matches {
-					phaseFiles[m] = true
-				}
+			for _, match := range fileRefMatches(root, f, source) {
+				phaseFiles[match] = true
 			}
 			continue
 		}
-		phaseFiles[filepath.Clean(abs)] = true
+		phaseFiles[rootedPath(root, f)] = true
 	}
 	return phaseFiles
 }

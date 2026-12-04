@@ -1,13 +1,11 @@
 package scan
 
 import (
-	"io"
-	"os"
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // structuralRiskSignals carries graph and declaration evidence for one snapshot.
@@ -22,7 +20,8 @@ type structuralRiskSignals struct {
 // structuralSignals derives per-file dependency and symbol counts from
 // snapshot edges and symbols.
 func structuralSignals(snap analyze.Snapshot) structuralRiskSignals {
-	importPath := moduleImportPath(snap.Root)
+	module, _ := snap.Source("go.mod")
+	importPath := repo.ModulePathBytes(module)
 	result := structuralRiskSignals{
 		module:     importPath,
 		importedBy: map[string]int{}, dependsOn: map[string]int{},
@@ -62,10 +61,6 @@ func structuralSignals(snap analyze.Snapshot) structuralRiskSignals {
 
 // packageImportPath reconstructs a file's Go import path from the module
 // path declared in go.mod; empty when the module path is unknown.
-func packageImportPath(root, rel string) string {
-	return packageImportPathForModule(moduleImportPath(root), rel)
-}
-
 func packageImportPathForModule(module, rel string) string {
 	if module == "" {
 		return ""
@@ -75,24 +70,4 @@ func packageImportPathForModule(module, rel string) string {
 		return module
 	}
 	return module + "/" + dir
-}
-
-var modulePattern = regexp.MustCompile(`(?m)^module\s+(\S+)`)
-
-// moduleImportPath reads the module path from a bounded go.mod read.
-func moduleImportPath(root string) string {
-	file, err := os.Open(path.Join(root, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, maxGoModBytes))
-	if err != nil {
-		return ""
-	}
-	match := modulePattern.FindSubmatch(data)
-	if len(match) < 2 {
-		return ""
-	}
-	return string(match[1])
 }

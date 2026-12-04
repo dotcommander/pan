@@ -145,7 +145,7 @@ func TestFlowValidateReportsInvalidSpec(t *testing.T) {
 
 func TestFlowReviewEmitsDriftReport(t *testing.T) {
 	t.Parallel()
-	got := runJSON(t, []string{"--format", "json", "flow", "review", pipelineSpec(t, "paper.yaml")})
+	got := runJSON(t, []string{"--repo", basicGoRepo(), "--format", "json", "flow", "review", pipelineSpec(t, "paper.yaml")})
 	for _, want := range []string{`"report"`, "# Review:", `"by_severity"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("review output missing %q:\n%s", want, got)
@@ -156,7 +156,7 @@ func TestFlowReviewEmitsDriftReport(t *testing.T) {
 func TestFlowReviewStrictFailsOnHighFindings(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"flow", "review", pipelineSpec(t, "paper.yaml"), "--strict"}, newTestDeps(&out))
+	err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "flow", "review", pipelineSpec(t, "paper.yaml"), "--strict"}, newTestDeps(&out))
 	if err == nil {
 		t.Fatal("strict review must fail when high-severity findings exist")
 	}

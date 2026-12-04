@@ -13,9 +13,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/ownedprocess"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 )
@@ -58,18 +58,18 @@ type RefreshResult struct {
 
 // RefreshStaleSpec refreshes the user-data scan spec for root when it is missing
 // or older than staleAfter. A non-positive staleAfter disables refresh.
-func RefreshStaleSpec(ctx context.Context, root string, maxPhases, maxStages int, staleAfter time.Duration) (RefreshResult, error) {
+func RefreshStaleSpec(root, projectName string, scanned *spec.Spec, staleAfter time.Duration) (RefreshResult, error) {
 	if staleAfter <= 0 {
 		return RefreshResult{}, nil
 	}
-	output, err := spec.ScanOutputPath(root)
+	output, err := spec.ScanOutputPath(projectName)
 	if err != nil {
 		return RefreshResult{}, fmt.Errorf("resolve output path: %w", err)
 	}
-	return refreshSpecAt(ctx, root, output, scan.Config{MaxPhases: maxPhases, MaxStages: maxStages}, staleAfter)
+	return refreshSpecAt(root, output, scanned, staleAfter)
 }
 
-func refreshSpecAt(ctx context.Context, root, output string, config scan.Config, staleAfter time.Duration) (RefreshResult, error) {
+func refreshSpecAt(root, output string, current *spec.Spec, staleAfter time.Duration) (RefreshResult, error) {
 	link, linkErr := os.Lstat(output)
 	if linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
 		return RefreshResult{Path: output}, fmt.Errorf("refuse to refresh symlinked spec: %s", output)
@@ -89,18 +89,16 @@ func refreshSpecAt(ctx context.Context, root, output string, config scan.Config,
 		return RefreshResult{Path: output}, fmt.Errorf("stat %s: %w", output, statErr)
 	}
 
-	scanned, err := scan.Scan(ctx, root, config)
-	if err != nil {
-		return RefreshResult{Path: output}, err
-	}
+	scanned := *current
 	if statErr == nil {
 		existing, loadErr := spec.Load(output)
 		if loadErr != nil {
 			return RefreshResult{Path: output}, fmt.Errorf("load existing spec: %w", loadErr)
 		}
-		scanned = scan.Merge(existing, scanned)
+		scanned = *scan.Merge(existing, &scanned)
 	}
-	scanned.Root, err = filepath.Abs(root)
+	absRoot, err := filepath.Abs(root)
+	scanned.Root = absRoot
 	if err != nil {
 		return RefreshResult{Path: output}, fmt.Errorf("resolve source root: %w", err)
 	}

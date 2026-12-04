@@ -5,15 +5,16 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // makeFile builds a synthetic RankedFile for use in tests.
-func makeFile(root, rel string, importedBy int, syms ...symbols.Symbol) symbols.RankedFile {
-	return symbols.RankedFile{
-		FileSymbols: &symbols.FileSymbols{
+func makeFile(root, rel string, importedBy int, syms ...ranking.GoSymbol) ranking.GoRankedFile {
+	return ranking.GoRankedFile{
+		GoFileSymbols: &ranking.GoFileSymbols{
 			Path:     filepath.Join(root, filepath.FromSlash(rel)),
 			Language: literalGo,
 			Symbols:  syms,
@@ -23,14 +24,14 @@ func makeFile(root, rel string, importedBy int, syms ...symbols.Symbol) symbols.
 }
 
 // sym builds a Symbol for tests.
-func sym(name, kind string, exported bool) symbols.Symbol {
-	return symbols.Symbol{Name: name, Kind: kind, Exported: exported}
+func sym(name, kind string, exported bool) ranking.GoSymbol {
+	return ranking.GoSymbol{Name: name, Kind: kind, Exported: exported}
 }
 
 func TestGroupPhases_BasicLayout(t *testing.T) {
 	t.Parallel()
 	root := "/proj"
-	ranked := []symbols.RankedFile{
+	ranked := []ranking.GoRankedFile{
 		makeFile(root, "cmd/repoflow/main.go", 0,
 			sym("main", "function", false),
 		),
@@ -45,7 +46,7 @@ func TestGroupPhases_BasicLayout(t *testing.T) {
 		),
 	}
 
-	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7})
+	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7}, testSource(t, root))
 
 	require.Len(t, phases, 3)
 
@@ -68,7 +69,7 @@ func TestGroupPhases_BasicLayout(t *testing.T) {
 func TestGroupPhases_KindInference(t *testing.T) {
 	t.Parallel()
 	root := "/proj"
-	ranked := []symbols.RankedFile{
+	ranked := []ranking.GoRankedFile{
 		makeFile(root, "internal/render/render.go", 1,
 			sym("Render", "function", true),
 		),
@@ -80,7 +81,7 @@ func TestGroupPhases_KindInference(t *testing.T) {
 		),
 	}
 
-	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7})
+	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7}, testSource(t, root))
 
 	kindFor := func(name string) spec.PhaseKind {
 		for _, p := range phases {
@@ -101,7 +102,7 @@ func TestGroupPhases_KindInference(t *testing.T) {
 func TestExtractStages_StyleInference(t *testing.T) {
 	t.Parallel()
 	root := "/proj"
-	files := []symbols.RankedFile{
+	files := []ranking.GoRankedFile{
 		makeFile(root, "internal/serve/server.go", 2,
 			sym("NewServer", "function", true),
 			sym("HandleRequest", "function", true),
@@ -144,7 +145,7 @@ func TestGroupPhases_MaxPhasesCap(t *testing.T) {
 	root := "/proj"
 
 	// Build 6 distinct internal packages, each with one file and one symbol.
-	var ranked []symbols.RankedFile
+	var ranked []ranking.GoRankedFile
 	pkgs := []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"}
 	for _, pkg := range pkgs {
 		ranked = append(ranked, makeFile(root,
@@ -153,7 +154,7 @@ func TestGroupPhases_MaxPhasesCap(t *testing.T) {
 		))
 	}
 
-	phases := groupPhases(ranked, root, Config{MaxPhases: 4, MaxStages: 7})
+	phases := groupPhases(ranked, root, Config{MaxPhases: 4, MaxStages: 7}, testSource(t, root))
 
 	assert.LessOrEqual(t, len(phases), 4, "should merge down to maxPhases")
 }
@@ -164,7 +165,7 @@ func TestExtractStages_Truncation(t *testing.T) {
 
 	// 5 exported functions but maxStages=3 → 3 stages returned, truncated=2.
 	// "+N more" must never appear as a chip — count is returned separately.
-	files := []symbols.RankedFile{
+	files := []ranking.GoRankedFile{
 		makeFile(root, "internal/x/x.go", 0,
 			sym("A", "function", true),
 			sym("B", "function", true),
@@ -208,7 +209,7 @@ func TestGroupPhases_SpecPackageSplit(t *testing.T) {
 	t.Parallel()
 	root := "/proj"
 
-	ranked := []symbols.RankedFile{
+	ranked := []ranking.GoRankedFile{
 		makeFile(root, "internal/spec/load.go", 3,
 			sym("Load", "function", true),
 			sym("UnmarshalYAML", "method", true),
@@ -227,7 +228,7 @@ func TestGroupPhases_SpecPackageSplit(t *testing.T) {
 		),
 	}
 
-	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7})
+	phases := groupPhases(ranked, root, Config{MaxPhases: 7, MaxStages: 7}, testSource(t, root))
 
 	// Find phases by kind/name.
 	phaseNames := make([]string, len(phases))
@@ -275,8 +276,8 @@ func TestExtractStages_SkipsUtilityMethods(t *testing.T) {
 	root := "/proj"
 
 	// sym with param/result counts for zero-arg/single-result filter.
-	symPR := func(name, kind string, exported bool, params, results int) symbols.Symbol {
-		return symbols.Symbol{
+	symPR := func(name, kind string, exported bool, params, results int) ranking.GoSymbol {
+		return ranking.GoSymbol{
 			Name:        name,
 			Kind:        kind,
 			Exported:    exported,
@@ -285,7 +286,7 @@ func TestExtractStages_SkipsUtilityMethods(t *testing.T) {
 		}
 	}
 
-	files := []symbols.RankedFile{
+	files := []ranking.GoRankedFile{
 		makeFile(root, "internal/spec/spec.go", 3,
 			sym("Load", "function", true),            // exported function — keep
 			symPR("Single", "method", true, 0, 1),    // zero-arg, 1 result method — skip
@@ -318,7 +319,7 @@ func TestExtractStages_UtilitySymbolDenyList(t *testing.T) {
 
 	// validate.go is NOT a utility file by stem, but FindProjectRoot is a
 	// utility symbol by name and must be suppressed.
-	files := []symbols.RankedFile{
+	files := []ranking.GoRankedFile{
 		makeFile(root, "internal/spec/validate.go", 2,
 			sym("Validate", "function", true),
 			sym("FindProjectRoot", "function", true),
@@ -438,7 +439,7 @@ func doRealWork() {}
 `)
 
 	phases := phase1([]string{rel}, "Dispatch")
-	out := detectForks(dir, phases)
+	out := detectForks(dir, phases, testSource(t, dir))
 
 	require.Len(t, out, 1)
 	// If the fork survived (enough non-noise branches), verify no blocked labels.

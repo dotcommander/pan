@@ -8,7 +8,7 @@ import (
 	"io"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 // FlowBlastCmd analyzes pipeline-level blast radius without changing the

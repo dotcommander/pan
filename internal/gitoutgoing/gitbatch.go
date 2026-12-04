@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/dotcommander/pan/internal/config"
-	"github.com/dotcommander/pan/internal/ownedprocess"
 	"io"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 // commitDiff pairs one commit with its ordered --raw change records.
@@ -41,7 +41,7 @@ func rawLogContext(ctx context.Context, root, revision string, rules config.Outg
 		"--format=%x00%H%x00", "--raw", "-z", "-m", "--root", "--no-renames",
 		"--diff-filter=AMT", "--end-of-options", revision)
 	cmd.Dir = root
-	result, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{StdoutBytes: rules.MaxLogBytes, StderrBytes: rules.MaxStderrBytes})
+	result, err := gitexec.Run(ctx, cmd, ownedprocess.Limits{StdoutBytes: rules.MaxLogBytes, StderrBytes: rules.MaxStderrBytes})
 	if err != nil {
 		return nil, fmt.Errorf("git log --raw: %w (stderr truncated=%t): %s", err, result.StderrTruncated, strings.TrimSpace(string(result.Stderr)))
 	}
@@ -100,12 +100,9 @@ func isObjectID(value []byte) bool {
 // object requests over stdin/stdout pipes.
 type catFile struct {
 	ctx         context.Context
-	cmd         *exec.Cmd
-	process     *ownedprocess.Process
+	session     *gitexec.Session
 	cancel      context.CancelFunc
-	stdout      io.ReadCloser
 	headerLimit int
-	stderr      *retainedStderr
 	stdin       io.WriteCloser
 	reader      *bufio.Reader
 }
@@ -128,34 +125,12 @@ func startCatFileContext(ctx context.Context, root, mode string, rules config.Ou
 	childCtx, cancel := context.WithCancel(ctx)
 	cmd := commandFor(childCtx, "cat-file", mode)
 	cmd.Dir = root
-	stdinR, stdin, err := os.Pipe()
+	session, err := gitexec.Open(childCtx, cmd, rules.MaxStderrBytes)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	stdout, stdoutW, err := os.Pipe()
-	if err != nil {
-		cancel()
-		_ = stdinR.Close()
-		_ = stdin.Close()
-		return nil, err
-	}
-	stderr := &retainedStderr{limit: rules.MaxStderrBytes}
-	cmd.Stdin = stdinR
-	cmd.Stdout = stdoutW
-	cmd.Stderr = stderr
-	process, err := ownedprocess.Start(childCtx, cmd)
-	_ = stdinR.Close()
-	_ = stdoutW.Close()
-	if err != nil {
-		cancel()
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return nil, err
-	}
-	// Closing pipe endpoints wakes request/body reads when operation is cancelled.
-	go func() { <-childCtx.Done(); _ = stdin.Close(); _ = stdout.Close() }()
-	return &catFile{ctx: ctx, cmd: cmd, process: process, cancel: cancel, stdin: stdin, stdout: stdout, reader: bufio.NewReaderSize(stdout, rules.MaxHeaderBytes), headerLimit: rules.MaxHeaderBytes, stderr: stderr}, nil
+	return &catFile{ctx: ctx, session: session, cancel: cancel, stdin: session.Stdin, reader: bufio.NewReaderSize(session.Stdout, rules.MaxHeaderBytes), headerLimit: rules.MaxHeaderBytes}, nil
 }
 
 // request writes one object id and reads its response header line.
@@ -199,12 +174,10 @@ func (c *catFile) readBody(size int64, limit int) ([]byte, error) {
 }
 
 func (c *catFile) close() error {
-	_ = c.stdin.Close()
-	err := c.process.Wait()
+	result, err := c.session.Wait()
 	c.cancel()
-	_ = c.stdout.Close()
 	if err != nil {
-		return fmt.Errorf("cat-file process: %w (stderr truncated=%t): %s", err, c.stderr.truncated, strings.TrimSpace(string(c.stderr.data)))
+		return fmt.Errorf("cat-file process: %w (stderr truncated=%t): %s", err, result.StderrTruncated, strings.TrimSpace(string(result.Stderr)))
 	}
 	return nil
 }

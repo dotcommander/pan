@@ -13,41 +13,11 @@ import (
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/fileclass"
-	"github.com/dotcommander/pan/internal/lsp"
 	"github.com/dotcommander/pan/internal/ranking"
 	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
 )
-
-// Orphans returns bounded unused-export candidates, preferring configured
-// language-server reference evidence when it is available.
-func (s Service) Orphans(ctx context.Context, root string, top int) (analyze.Snapshot, scan.OrphanReport, error) {
-	snap, err := s.Snapshot(ctx, root)
-	if err != nil {
-		return analyze.Snapshot{}, scan.OrphanReport{}, err
-	}
-	service := lsp.NewService(s.deps.Config.Lsp, s.deps.Config.Exclude)
-	report, err := scan.OrphansWithReferences(ctx, snap, top, func(ctx context.Context, candidate scan.OrphanCandidate) (scan.ReferenceResult, error) {
-		references, referenceErr := service.References(ctx, snap.Root, filepath.Join(snap.Root, filepath.FromSlash(candidate.File)), candidate.Line, candidate.Name)
-		if referenceErr != nil {
-			return scan.ReferenceResult{}, referenceErr
-		}
-		result := scan.ReferenceResult{Available: references.Result.Status == "ok"}
-		for _, location := range references.Result.Locations {
-			if filepath.Clean(location.Path) == filepath.Clean(filepath.Join(snap.Root, filepath.FromSlash(candidate.File))) && location.Range.Start.Line+1 == candidate.Line {
-				continue
-			}
-			if strings.HasSuffix(location.Path, "_test.go") {
-				result.Test++
-			} else {
-				result.NonTest++
-			}
-		}
-		return result, nil
-	})
-	return snap, report, err
-}
 
 // Inventory returns lexical ownership evidence for one supported boundary.
 func (s Service) Inventory(ctx context.Context, root, boundary string, top int) (analyze.Snapshot, scan.InventoryReport, error) {
@@ -140,7 +110,7 @@ func (s Service) auditSnapshot(ctx context.Context, root string, options AuditOp
 }
 
 func filterAuditSnapshot(snap analyze.Snapshot, options AuditOptions) analyze.Snapshot {
-	ranked := ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{Intent: options.Intent})
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{Intent: options.Intent})
 	byPath := make(map[string]analyze.File, len(snap.Files))
 	for _, file := range snap.Files {
 		byPath[file.Path] = file
@@ -220,7 +190,7 @@ func (s Service) ReviewBriefWithOptions(ctx context.Context, root string, option
 		return analyze.Snapshot{}, nil, err
 	}
 	intentPaths := []string{}
-	for _, file := range ranking.Rank(filtered, repo.ModulePath(snap.Root), ranking.Options{Intent: options.Intent}) {
+	for _, file := range ranking.Rank(filtered, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{Intent: options.Intent}) {
 		if file.IntentHits > 0 {
 			intentPaths = append(intentPaths, file.Path)
 		}
@@ -231,7 +201,11 @@ func (s Service) ReviewBriefWithOptions(ctx context.Context, root string, option
 			admittedIncludes = append(admittedIncludes, file.Path)
 		}
 	}
-	report := review.Compose(review.Packets{IncludePaths: admittedIncludes, IntentPaths: intentPaths, Overview: scan.Overview(filtered), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Changes: scan.Changes(ctx, snap.Root, defaultReviewChangeDays, options.Limit, time.Time{}), Paths: review.ReportPaths(snap.Root, filtered.Files)}, options.Limit)
+	paths, err := review.ReportPaths(filtered)
+	if err != nil {
+		return analyze.Snapshot{}, nil, err
+	}
+	report := review.Compose(review.Packets{IncludePaths: admittedIncludes, IntentPaths: intentPaths, Overview: scan.Overview(filtered), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Changes: scan.Changes(ctx, snap.Root, defaultReviewChangeDays, options.Limit, time.Time{}), Paths: paths}, options.Limit)
 	briefHygiene := reviewBriefHygiene{Counts: hygiene.Counts, UntrackedCode: hygiene.UntrackedCode, Note: hygiene.Note}
 	if hygiene.Counts.IgnoredSource > 0 {
 		briefHygiene.Details = []string{"pan", "scan", "hygiene", "--repo", "."}

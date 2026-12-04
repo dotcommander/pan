@@ -8,12 +8,16 @@ package scan
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
-	"os"
+	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/dotcommander/pan/internal/analyze"
 )
 
 // Bounds on inspected source keep every packet bounded regardless of
@@ -33,19 +37,14 @@ type sourceLine struct {
 	text   string
 }
 
-// readLines reads bounded lines from path. It reports truncated=true when
+// readLines reads bounded lines from captured source. It reports truncated=true when
 // the line or line-count bound stopped inspection early, so callers can
 // record the truncation instead of silently reporting partial evidence.
-func readLines(ctx context.Context, path string) ([]sourceLine, bool, error) {
+func readLines(ctx context.Context, source io.Reader) ([]sourceLine, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = file.Close() }()
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(source)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
 	var lines []sourceLine
 	truncated := false
@@ -66,6 +65,14 @@ func readLines(ctx context.Context, path string) ([]sourceLine, bool, error) {
 		return nil, false, err
 	}
 	return lines, truncated, nil
+}
+
+func readSourceLines(ctx context.Context, snap analyze.Snapshot, path string) ([]sourceLine, bool, error) {
+	data, ok := snap.Source(path)
+	if !ok {
+		return nil, false, fmt.Errorf("captured source %s unavailable", path)
+	}
+	return readLines(ctx, bytes.NewReader(data))
 }
 
 // evidence normalizes a source line into a bounded excerpt.

@@ -94,7 +94,7 @@ func RunProbeContext(ctx context.Context, opts ProbeOptions) (ProbeReport, error
 
 func proposeForProbe(ctx context.Context, opts ProbeOptions) (*Proposal, *ProviderTrace, error) {
 	if opts.Proposer == nil {
-		proposal, err := ProposeDeadCode(opts.RepoPath, opts.Exclude)
+		proposal, err := ProposeDeadCodeContext(ctx, opts.RepoPath, opts.Exclude)
 		if err != nil {
 			return nil, nil, fmt.Errorf("deterministic proposal: %w", err)
 		}

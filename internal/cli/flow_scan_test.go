@@ -107,7 +107,7 @@ func TestFlowScanDefaultOutputHelper(t *testing.T) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	output, pathErr := spec.ScanOutputPath(os.Getenv("PAN_FLOW_SCAN_REPO"))
+	output, pathErr := spec.ScanOutputPath(spec.ProjectName(os.Getenv("PAN_FLOW_SCAN_REPO")))
 	if pathErr != nil {
 		fmt.Fprintln(os.Stderr, pathErr)
 		os.Exit(3)

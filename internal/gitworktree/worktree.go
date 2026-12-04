@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/dotcommander/pan/internal/config"
-	"github.com/dotcommander/pan/internal/ownedprocess"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +12,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 const (
@@ -264,9 +267,8 @@ func absolutePath(path string) (string, error) {
 }
 
 func (i inspector) runGit(path string, args ...string) CommandResult {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = path
-	result, err := ownedprocess.Run(i.ctx, cmd, ownedprocess.Limits{StdoutBytes: i.rules.MaxLogBytes, StderrBytes: i.rules.MaxStderrBytes})
+	cmd := gitexec.Command(path, args...)
+	result, err := gitexec.Run(i.ctx, cmd, ownedprocess.Limits{StdoutBytes: i.rules.MaxLogBytes, StderrBytes: i.rules.MaxStderrBytes})
 	if i.failures != nil && (errors.Is(err, ownedprocess.ErrOutputLimit) || i.ctx.Err() != nil) {
 		*i.failures = append(*i.failures, err)
 	}
@@ -418,9 +420,8 @@ func safeRepoFile(root, relative string) (string, string) {
 	if err != nil {
 		return "", "repository root cannot be resolved"
 	}
-	lexical := filepath.Clean(filepath.Join(canonicalRoot, relative))
-	rel, err := filepath.Rel(canonicalRoot, lexical)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	_, rel, err := repo.JoinRelativeFile(canonicalRoot, relative)
+	if err != nil {
 		return "", "path escapes repository root"
 	}
 	current := canonicalRoot
@@ -544,7 +545,7 @@ func scanUntracked(root string, paths []string, findings map[string]map[string]a
 		if err != nil || info.Size() > DefaultLargeFileBytes {
 			continue
 		}
-		content, err := os.ReadFile(target)
+		content, err := repo.ReadFile(root, relative, DefaultLargeFileBytes)
 		if err != nil {
 			if len(failures) < maxItems {
 				failures = append(failures, "untracked-file "+relative+": read failed")

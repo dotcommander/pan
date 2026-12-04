@@ -17,7 +17,11 @@ func composeReview(ctx context.Context, snap analyze.Snapshot, top int) (review.
 	if err != nil {
 		return review.Report{}, err
 	}
+	paths, err := review.ReportPaths(snap)
+	if err != nil {
+		return review.Report{}, err
+	}
 	hygiene := scan.Hygiene(ctx, snap.Root, snap)
 	changes := scan.Changes(ctx, snap.Root, defaultReviewChangeDays, 0, time.Time{})
-	return review.Compose(review.Packets{Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: review.ReportPaths(snap.Root, snap.Files)}, top), nil
+	return review.Compose(review.Packets{Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: paths}, top), nil
 }

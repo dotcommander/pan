@@ -3,7 +3,6 @@ package scan
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -26,7 +25,7 @@ type ReviewSourceReports struct {
 }
 
 // sourceLineView lives only for the current file. Reusing it never changes
-// snapshot identity: the source is read live with the standalone scan bounds.
+// snapshot identity: the captured source retains the standalone scan bounds.
 type sourceLineView struct {
 	lines     []sourceLine
 	truncated bool
@@ -34,8 +33,11 @@ type sourceLineView struct {
 
 // ReviewSources scans each admitted file once for all three audit packets.
 // Source lines are released between files; standalone packet APIs keep their
-// independent reads and error behavior.
+// independent error behavior.
 func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSourceOptions) (ReviewSourceReports, error) {
+	if err := snap.EnsureGoSyntax(ctx); err != nil {
+		return ReviewSourceReports{}, err
+	}
 	effectOpts := EffectsOptions{Limit: opts.Limit, Language: opts.Language}
 	if err := effectOpts.Validate(); err != nil {
 		return ReviewSourceReports{}, err
@@ -72,7 +74,7 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 		if !riskEligible && !otherEligible {
 			continue
 		}
-		lines, truncated, err := readLines(ctx, filepath.Join(snap.Root, filepathFromSlash(file.Path)))
+		lines, truncated, err := readSourceLines(ctx, snap, file.Path)
 		if err != nil {
 			switch {
 			case riskEligible:
@@ -94,7 +96,7 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 				baseScored++
 			}
 			if opts.Patterns != nil {
-				if err := addCustomRiskWithLines(ctx, snap.Root, file.Path, customRiskRules{customTerms, custom}, &risk, source); err != nil {
+				if err := addCustomRiskWithLines(ctx, snap, file.Path, customRiskRules{customTerms, custom}, &risk, source); err != nil {
 					return ReviewSourceReports{}, err
 				}
 			}
@@ -109,7 +111,7 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 			addReviewSurface(&result.Surface, file.Path, source, surfacePatterns)
 		}
 		if effectEligible {
-			scanned, err := scanEffectsFileWithLines(ctx, snap.Root, file, effectOpts, effectPatterns, source)
+			scanned, err := scanEffectsFileWithLines(ctx, snap, file, effectOpts, effectPatterns, source)
 			if err != nil {
 				return ReviewSourceReports{}, err
 			}

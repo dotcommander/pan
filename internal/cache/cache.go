@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/config"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
 )
 
 // Version is the on-disk cache format version.
@@ -216,6 +216,9 @@ func LoadValidated(ctx context.Context, root, dir string, cfg config.Config) (an
 	snap := entry.Snapshot
 	snap.Captured = contents
 	snap.CapturedStamps = after
+	if err := snap.EnsureGoSyntax(ctx); err != nil {
+		return analyze.Snapshot{}, status, err
+	}
 	snap.Status.Snapshot = &analyze.SnapshotInfo{ID: entry.Snapshot.Status.Snapshot.ID, Source: "cache", Freshness: "verified_at_start", CheckedAt: time.Now().UTC()}
 	status.Reason = reasonFresh
 	return snap, status, nil

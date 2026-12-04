@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // helpers
@@ -23,19 +23,19 @@ func mustWriteFile(t *testing.T, path, content string) {
 	}
 }
 
-func rankedFile(path string, syms []symbols.Symbol) symbols.RankedFile {
-	fs := &symbols.FileSymbols{
+func rankedFile(path string, syms []ranking.GoSymbol) ranking.GoRankedFile {
+	fs := &ranking.GoFileSymbols{
 		Path:     path,
 		Language: "go",
 		Symbols:  syms,
 	}
-	return symbols.RankedFile{
-		FileSymbols: fs,
+	return ranking.GoRankedFile{
+		GoFileSymbols: fs,
 	}
 }
 
-func sym(name string) symbols.Symbol {
-	return symbols.Symbol{Name: name, Kind: "func", Exported: true}
+func sym(name string) ranking.GoSymbol {
+	return ranking.GoSymbol{Name: name, Kind: "func", Exported: true}
 }
 
 // checkExistence tests
@@ -50,7 +50,7 @@ func TestCheckExistence_Missing(t *testing.T) {
 		},
 	}
 
-	findings := checkExistence(s, root)
+	findings := checkExistence(s, root, capturedReviewSource(t, root))
 
 	if len(findings) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(findings))
@@ -79,7 +79,7 @@ func TestCheckExistence_Exists(t *testing.T) {
 		},
 	}
 
-	findings := checkExistence(s, root)
+	findings := checkExistence(s, root, capturedReviewSource(t, root))
 
 	if len(findings) != 0 {
 		t.Fatalf("expected 0 findings, got %d: %v", len(findings), findings)
@@ -98,7 +98,7 @@ func TestCheckPhaseOrphans(t *testing.T) {
 		},
 	}
 
-	findings := checkPhaseOrphans(s, root)
+	findings := checkPhaseOrphans(s, root, capturedReviewSource(t, root))
 
 	if len(findings) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(findings))
@@ -147,7 +147,7 @@ func TestCheckSymbolCoverage(t *testing.T) {
 		},
 	}
 
-	findings := checkSymbolCoverage(s, root, symIdx)
+	findings := checkSymbolCoverage(s, root, symIdx, capturedReviewSource(t, root))
 
 	// Expect: NonExistentFunc not found (High), HandleRequest wrong phase (Medium).
 	highCount := 0
@@ -178,9 +178,9 @@ func TestReviewNormalizesRelativeRepomapPaths(t *testing.T) {
 		Files:  []string{"main.go"},
 		Stages: []spec.Stage{{Chip: &spec.Chip{Label: "Run"}}},
 	}}}
-	ranked := []symbols.RankedFile{rankedFile("main.go", []symbols.Symbol{sym("Run")})}
+	ranked := []ranking.GoRankedFile{rankedFile("main.go", []ranking.GoSymbol{sym("Run")})}
 
-	report := Review(context.Background(), s, root, ranked)
+	report := Review(context.Background(), s, root, ranked, capturedReviewSource(t, root))
 	if len(report.Findings) != 0 {
 		t.Fatalf("relative ranked paths produced findings: %v", report.Findings)
 	}
@@ -196,7 +196,7 @@ func TestCheckSymbolCoverageIgnoresDescriptiveBranchLabels(t *testing.T) {
 		}}},
 	}}}
 
-	if findings := checkSymbolCoverage(s, t.TempDir(), nil); len(findings) != 0 {
+	if findings := checkSymbolCoverage(s, t.TempDir(), nil, nil); len(findings) != 0 {
 		t.Fatalf("descriptive fork label treated as Go symbol: %v", findings)
 	}
 }
@@ -253,11 +253,11 @@ func TestCheckCoverageGap(t *testing.T) {
 		},
 	}
 
-	ranked := []symbols.RankedFile{
-		rankedFile(unrefFile, []symbols.Symbol{sym("DoWork")}),
+	ranked := []ranking.GoRankedFile{
+		rankedFile(unrefFile, []ranking.GoSymbol{sym("DoWork")}),
 	}
 
-	findings := checkCoverageGap(s, root, ranked)
+	findings := checkCoverageGap(s, root, ranked, capturedReviewSource(t, root))
 
 	if len(findings) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(findings))
@@ -280,9 +280,9 @@ func TestCheckCoverageGapDoesNotRepeatRecordedScanOmissions(t *testing.T) {
 		Total:       1,
 		Missing:     []string{"tools/helper.go"},
 	}}
-	ranked := []symbols.RankedFile{rankedFile(unrefFile, []symbols.Symbol{sym("Run")})}
+	ranked := []ranking.GoRankedFile{rankedFile(unrefFile, []ranking.GoSymbol{sym("Run")})}
 
-	if findings := checkCoverageGap(s, root, ranked); len(findings) != 0 {
+	if findings := checkCoverageGap(s, root, ranked, capturedReviewSource(t, root)); len(findings) != 0 {
 		t.Fatalf("recorded scan omission repeated as drift: %v", findings)
 	}
 }
@@ -307,11 +307,11 @@ func TestCheckCoverageGap_DispatcherShape(t *testing.T) {
 		},
 	}
 
-	ranked := []symbols.RankedFile{
-		rankedFile(cmdFile, []symbols.Symbol{sym("Build")}),
+	ranked := []ranking.GoRankedFile{
+		rankedFile(cmdFile, []ranking.GoSymbol{sym("Build")}),
 	}
 
-	findings := checkCoverageGap(s, root, ranked)
+	findings := checkCoverageGap(s, root, ranked, capturedReviewSource(t, root))
 
 	if len(findings) != 0 {
 		t.Fatalf("expected 0 findings (file is covered by command phase), got %d: %v",
@@ -344,7 +344,8 @@ func TestHasSeverity(t *testing.T) {
 func TestReviewFlagsDeclaredLowCoverage(t *testing.T) {
 	t.Parallel()
 	s := &spec.Spec{Coverage: &spec.Coverage{Represented: 1, Total: 2, Missing: []string{"missing.go"}}}
-	report := Review(context.Background(), s, t.TempDir(), nil)
+	root := t.TempDir()
+	report := Review(context.Background(), s, root, nil, capturedReviewSource(t, root))
 	if !report.HasSeverity(High) {
 		t.Fatalf("low declared coverage did not produce a high finding: %#v", report.Findings)
 	}
@@ -365,7 +366,7 @@ func TestMarkdown(t *testing.T) {
 		},
 	}
 
-	report := Review(context.Background(), s, root, nil)
+	report := Review(context.Background(), s, root, nil, capturedReviewSource(t, root))
 	md := report.Markdown()
 
 	for _, want := range []string{"## Critical", "## High", "## Medium", "## Info"} {

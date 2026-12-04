@@ -50,7 +50,7 @@ func (s Service) ImproveRecommendWithConfig(ctx context.Context, root string, im
 	if improveCfg.CoverageFloor > 0 {
 		floor = improveCfg.CoverageFloor
 	}
-	return improve.RunRecommend(improve.RecommendOptions{
+	return improve.RunRecommendContext(ctx, improve.RecommendOptions{
 		RepoPath:     root,
 		StateDir:     stateDir,
 		StrategyID:   selectedStrategy(improveCfg),

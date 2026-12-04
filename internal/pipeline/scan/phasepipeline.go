@@ -2,7 +2,8 @@ package scan
 
 import (
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // Three named phase-refinement chains encode the three current scan shapes
@@ -23,8 +24,9 @@ import (
 // across-all-phases semantics in the dispatcher shape do not fit the
 // single-agent transform contract.
 type phaseState struct {
+	view   *ranking.GoSource
 	root   string
-	ranked []symbols.RankedFile
+	ranked []ranking.GoRankedFile
 	cfg    Config
 	phases []spec.Phase
 }
@@ -43,7 +45,7 @@ func runChain(s phaseState, chain []phaseStep) phaseState {
 }
 
 func groupPhasesStep(s phaseState) phaseState {
-	s.phases = groupPhases(s.ranked, s.root, s.cfg)
+	s.phases = groupPhases(s.ranked, s.root, s.cfg, s.view)
 	return s
 }
 
@@ -53,7 +55,7 @@ func splitLargePhasesStep(s phaseState) phaseState {
 }
 
 func fillEmptyPhasesStep(s phaseState) phaseState {
-	s.phases = fillEmptyPhases(s.root, s.phases, s.cfg.MaxStages)
+	s.phases = fillEmptyPhases(s.root, s.phases, s.cfg.MaxStages, s.view)
 	return s
 }
 
@@ -71,32 +73,32 @@ func deduplicatePhaseNamesStep(s phaseState) phaseState {
 }
 
 func orderByCallChainStep(s phaseState) phaseState {
-	s.phases = orderByCallChain(s.root, s.phases)
+	s.phases = orderByCallChain(s.root, s.phases, s.view)
 	return s
 }
 
 func detectForksStep(s phaseState) phaseState {
-	s.phases = detectForks(s.root, s.phases)
+	s.phases = detectForks(s.root, s.phases, s.view)
 	return s
 }
 
 func detectFanoutsStep(s phaseState) phaseState {
-	s.phases = detectFanouts(s.root, s.phases)
+	s.phases = detectFanouts(s.root, s.phases, s.view)
 	return s
 }
 
 func detectEmitForkStep(s phaseState) phaseState {
-	s.phases = detectEmitFork(s.root, s.phases)
+	s.phases = detectEmitFork(s.root, s.phases, s.view)
 	return s
 }
 
 func enrichSubtitlesStep(s phaseState) phaseState {
-	s.phases = enrichSubtitles(s.root, s.phases)
+	s.phases = enrichSubtitles(s.root, s.phases, s.view)
 	return s
 }
 
 func detectSourcesStep(s phaseState) phaseState {
-	s.phases = detectSources(s.root, s.phases)
+	s.phases = detectSources(s.root, s.phases, s.view)
 	return s
 }
 
@@ -111,7 +113,7 @@ func detectSourcesStep(s phaseState) phaseState {
 // detectStores and detectSources are intentionally NOT in the chain; the caller
 // invokes them in that order after the chain (detectStores mutates phases, then
 // detectSources adds provenance) to preserve the original flat-shape ordering.
-func runFlatChain(root string, ranked []symbols.RankedFile, cfg Config) []spec.Phase {
+func runFlatChain(root string, ranked []ranking.GoRankedFile, cfg Config, view *ranking.GoSource) []spec.Phase {
 	chain := []phaseStep{
 		groupPhasesStep,
 		splitLargePhasesStep,
@@ -124,27 +126,27 @@ func runFlatChain(root string, ranked []symbols.RankedFile, cfg Config) []spec.P
 		detectEmitForkStep,
 		enrichSubtitlesStep,
 	}
-	s := runChain(phaseState{root: root, ranked: ranked, cfg: cfg, phases: nil}, chain)
+	s := runChain(phaseState{view: view, root: root, ranked: ranked, cfg: cfg, phases: nil}, chain)
 	return s.phases
 }
 
 // runPreludeChain runs the dispatcher prelude chain. It intentionally omits
 // split/fill/merge/fork/emit-fork/subtitle/order.
-func runPreludeChain(root string, ranked []symbols.RankedFile, cfg Config) []spec.Phase {
+func runPreludeChain(root string, ranked []ranking.GoRankedFile, cfg Config, view *ranking.GoSource) []spec.Phase {
 	chain := []phaseStep{
 		groupPhasesStep,
 		deduplicatePhaseNamesStep,
 		detectFanoutsStep,
 		detectSourcesStep,
 	}
-	s := runChain(phaseState{root: root, ranked: ranked, cfg: cfg, phases: nil}, chain)
+	s := runChain(phaseState{view: view, root: root, ranked: ranked, cfg: cfg, phases: nil}, chain)
 	return s.phases
 }
 
 // runCommandChain runs groupPhasesPerCommand's prefix followed by the command
 // tail. It preserves the per-command MaxPhases cap applied by the caller. The
 // tail intentionally omits detectEmitFork (see runFlatChain).
-func runCommandChain(root string, ranked []symbols.RankedFile, cfg Config) []spec.Phase {
+func runCommandChain(root string, ranked []ranking.GoRankedFile, cfg Config, view *ranking.GoSource) []spec.Phase {
 	prefix := []phaseStep{
 		groupPhasesStep,
 		splitLargePhasesStep,
@@ -159,7 +161,7 @@ func runCommandChain(root string, ranked []symbols.RankedFile, cfg Config) []spe
 		enrichSubtitlesStep,
 		detectSourcesStep,
 	}
-	s := phaseState{root: root, ranked: ranked, cfg: cfg, phases: nil}
+	s := phaseState{view: view, root: root, ranked: ranked, cfg: cfg, phases: nil}
 	s = runChain(s, prefix)
 	s = runChain(s, tail)
 	return s.phases

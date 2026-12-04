@@ -1,14 +1,13 @@
 package review
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 func rootedPath(root, path string) string {
@@ -33,16 +32,21 @@ func skipDir(rel string) bool {
 	return false
 }
 
-// fileRefExists resolves one phase file reference (literal or glob) against
-// root and reports whether it matches at least one path on disk.
-func fileRefExists(root, ref string) bool {
-	abs := rootedPath(root, ref)
+// fileRefMatches resolves references against the captured file and directory index.
+func fileRefMatches(root, ref string, source *ranking.GoSource) []string {
+	pattern := rootedPath(root, ref)
 	if spec.HasGlobMeta(ref) {
-		matches, err := filepath.Glob(abs)
-		return err == nil && len(matches) > 0
+		matches, _ := source.Glob(pattern)
+		return matches
 	}
-	_, err := os.Stat(abs)
-	return err == nil
+	if source.Exists(pattern) {
+		return []string{pattern}
+	}
+	return nil
+}
+
+func fileRefExists(root, ref string, source *ranking.GoSource) bool {
+	return len(fileRefMatches(root, ref, source)) > 0
 }
 
 // missingFileMessage explains why a file reference matched nothing.
@@ -53,12 +57,12 @@ func missingFileMessage(ref string) string {
 	return "file not found: " + ref
 }
 
-// checkExistence verifies that every file listed in phase.Files exists on disk.
-func checkExistence(s *spec.Spec, root string) []Finding {
+// checkExistence verifies that every file listed in phase.Files exists in captured inventory.
+func checkExistence(s *spec.Spec, root string, source *ranking.GoSource) []Finding {
 	var findings []Finding
 	for _, p := range s.AllPhases() {
 		for _, f := range p.Files {
-			if fileRefExists(root, f) {
+			if fileRefExists(root, f, source) {
 				continue
 			}
 			findings = append(findings, Finding{
@@ -73,10 +77,10 @@ func checkExistence(s *spec.Spec, root string) []Finding {
 }
 
 // checkPhaseOrphans flags phases where every referenced file is missing.
-func checkPhaseOrphans(s *spec.Spec, root string) []Finding {
+func checkPhaseOrphans(s *spec.Spec, root string, source *ranking.GoSource) []Finding {
 	var findings []Finding
 	for _, p := range s.AllPhases() {
-		if len(p.Files) == 0 || !allFilesMissing(p.Files, root) {
+		if len(p.Files) == 0 || !allFilesMissing(p.Files, root, source) {
 			continue
 		}
 		findings = append(findings, Finding{
@@ -90,9 +94,9 @@ func checkPhaseOrphans(s *spec.Spec, root string) []Finding {
 }
 
 // allFilesMissing reports whether every file reference matches nothing.
-func allFilesMissing(files []string, root string) bool {
+func allFilesMissing(files []string, root string, source *ranking.GoSource) bool {
 	for _, f := range files {
-		if fileRefExists(root, f) {
+		if fileRefExists(root, f, source) {
 			return false
 		}
 	}
@@ -101,8 +105,8 @@ func allFilesMissing(files []string, root string) bool {
 
 // checkCoverageGap finds .go files (excluding tests) in the Pan that are
 // not referenced by any phase in the spec.
-func checkCoverageGap(s *spec.Spec, root string, ranked []symbols.RankedFile) []Finding {
-	specFiles := specReferencedFiles(s, root)
+func checkCoverageGap(s *spec.Spec, root string, ranked []ranking.GoRankedFile, source *ranking.GoSource) []Finding {
+	specFiles := specReferencedFiles(s, root, source)
 	knownMissing := knownMissingSet(s)
 	var findings []Finding
 	for _, rf := range ranked {
@@ -122,16 +126,13 @@ func checkCoverageGap(s *spec.Spec, root string, ranked []symbols.RankedFile) []
 
 // specReferencedFiles expands every phase file reference (literal and glob)
 // into the set of absolute paths the spec claims.
-func specReferencedFiles(s *spec.Spec, root string) map[string]bool {
+func specReferencedFiles(s *spec.Spec, root string, source *ranking.GoSource) map[string]bool {
 	specFiles := make(map[string]bool)
 	for _, p := range s.AllPhases() {
 		for _, f := range p.Files {
 			if spec.HasGlobMeta(f) {
-				matches, err := filepath.Glob(rootedPath(root, f))
-				if err == nil {
-					for _, m := range matches {
-						specFiles[filepath.Clean(m)] = true
-					}
+				for _, match := range fileRefMatches(root, f, source) {
+					specFiles[match] = true
 				}
 				continue
 			}
@@ -157,8 +158,8 @@ func knownMissingSet(s *spec.Spec) map[string]bool {
 // rankedGoRel returns the root-relative path of a ranked Go source file
 // (test files and skipped directories excluded), or "" when the file is not
 // a reviewable Go source.
-func rankedGoRel(root, rankedPath string, rf symbols.RankedFile) string {
-	if rf.FileSymbols == nil {
+func rankedGoRel(root, rankedPath string, rf ranking.GoRankedFile) string {
+	if rf.GoFileSymbols == nil {
 		return ""
 	}
 	if rf.Language != "" && rf.Language != analyze.LanguageGo {
