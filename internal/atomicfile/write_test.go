@@ -1,8 +1,10 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -72,4 +74,30 @@ func assertNoTemps(t *testing.T, path string) {
 	if len(matches) != 0 {
 		t.Fatalf("temporary outputs remain: %v", matches)
 	}
+}
+
+func TestWriterParentAndExactModePolicies(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "nested")
+	path := filepath.Join(dir, "hook")
+	if err := WriteWithOptions(path, nil, 0o644, Options{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("write without parent: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("unexpected parent directory: %v", err)
+	}
+	if err := WriteWithOptions(path, nil, 0o600, Options{ParentMode: 0o750}); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteWithOptions(path, []byte("hook"), 0o755, Options{ExactMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Fatalf("hook mode = %v", info.Mode().Perm())
+	}
+	assertNoTemps(t, path)
 }

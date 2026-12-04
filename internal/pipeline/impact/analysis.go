@@ -9,7 +9,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 type phaseCtx struct {
@@ -25,7 +25,8 @@ type analysisState struct {
 	root                string
 	target              string
 	normTarget          string
-	ranked              []symbols.RankedFile
+	ranked              []ranking.GoRankedFile
+	source              *ranking.GoSource
 	result              *Result
 	contexts            []phaseCtx
 	modeledFiles        map[string]bool
@@ -43,7 +44,7 @@ type analysisState struct {
 
 // Analyze evaluates the blast radius of target against spec s and root.
 // ranked may optionally provide symbol index information.
-func Analyze(_ context.Context, s *spec.Spec, root, target string, ranked []symbols.RankedFile) (*Result, error) {
+func Analyze(ctx context.Context, s *spec.Spec, root, target string, ranked []ranking.GoRankedFile, source *ranking.GoSource) (*Result, error) {
 	if s == nil {
 		return nil, errors.New("nil spec")
 	}
@@ -52,7 +53,10 @@ func Analyze(_ context.Context, s *spec.Spec, root, target string, ranked []symb
 		return nil, errors.New("empty target")
 	}
 
-	state := newAnalysisState(s, root, target, ranked)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	state := newAnalysisState(s, root, target, ranked, source)
 	state.resolveTargets()
 	state.findDirectPhases()
 	state.findCommandScopedPhases()
@@ -62,14 +66,15 @@ func Analyze(_ context.Context, s *spec.Spec, root, target string, ranked []symb
 	return state.result, nil
 }
 
-func newAnalysisState(s *spec.Spec, root, target string, ranked []symbols.RankedFile) *analysisState {
-	contexts, modeledFiles := phaseContexts(s, root)
+func newAnalysisState(s *spec.Spec, root, target string, ranked []ranking.GoRankedFile, source *ranking.GoSource) *analysisState {
+	contexts, modeledFiles := phaseContexts(s, root, source)
 	return &analysisState{
 		spec:               s,
 		root:               root,
 		target:             target,
 		normTarget:         normalizePath(target, root),
 		ranked:             ranked,
+		source:             source,
 		result:             &Result{Target: target},
 		contexts:           contexts,
 		modeledFiles:       modeledFiles,
@@ -81,12 +86,12 @@ func newAnalysisState(s *spec.Spec, root, target string, ranked []symbols.Ranked
 	}
 }
 
-func phaseContexts(s *spec.Spec, root string) ([]phaseCtx, map[string]bool) {
+func phaseContexts(s *spec.Spec, root string, source *ranking.GoSource) ([]phaseCtx, map[string]bool) {
 	contexts := make([]phaseCtx, 0, len(s.Phases))
 	modeled := make(map[string]bool)
 	appendPhases := func(phases []spec.Phase, command string) {
 		for index, phase := range phases {
-			files := expandPhaseFiles(phase.Files, root)
+			files := expandPhaseFiles(phase.Files, root, source)
 			for _, file := range files {
 				modeled[filepath.Clean(file)] = true
 			}
@@ -113,9 +118,11 @@ func storeWriteStages(stores []spec.Store) map[string][]string {
 }
 
 func (a *analysisState) resolveTargets() {
-	a.symbolFiles = goSymbolFiles(a.root, a.target, a.ranked)
-	a.symbolCommands, a.commandScopedSymbol = scan.CommandsReachingFunction(a.root, a.target)
-	imported := goImportedSymbolCommands(a.root, a.target, a.symbolFiles)
+	a.symbolFiles = goSymbolFiles(a.root, a.target, a.ranked, a.source)
+	if a.source != nil {
+		a.symbolCommands, a.commandScopedSymbol = scan.CommandsReachingFunction(a.root, a.target, a.source)
+	}
+	imported := goImportedSymbolCommands(a.root, a.target, a.symbolFiles, a.source)
 	a.preserveOwnerPhase = len(imported) > 0
 	a.symbolCommands = dedupeStrings(append(a.symbolCommands, imported...))
 	a.commandScopedSymbol = a.commandScopedSymbol || a.preserveOwnerPhase

@@ -1,15 +1,15 @@
 package auditpacket
 
 import (
+	"context"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 
 	"github.com/dotcommander/pan/internal/pipeline/storyboard"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 func buildCommands(sb storyboard.Storyboard, opts Options) []Command {
@@ -39,7 +39,7 @@ func buildWrites(sb storyboard.Storyboard) []Write {
 	return out
 }
 
-func buildSubprocesses(sb storyboard.Storyboard, root string, opts Options) []Subprocess {
+func buildSubprocesses(ctx context.Context, sb storyboard.Storyboard, root string, source *ranking.GoSource, opts Options) ([]Subprocess, []string) {
 	var out []Subprocess
 	if opts.CommandHelpExecuted {
 		out = append(out, Subprocess{
@@ -65,49 +65,43 @@ func buildSubprocesses(sb storyboard.Storyboard, root string, opts Options) []Su
 			})
 		}
 	}
-	out = append(out, staticSubprocesses(root, seen)...)
-	return out
+	static, limitations := staticSubprocesses(ctx, source, seen)
+	out = append(out, static...)
+	return out, limitations
 }
 
-func staticSubprocesses(root string, seen map[string]bool) []Subprocess {
-	var out []Subprocess
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		absRoot = root
+func staticSubprocesses(ctx context.Context, source *ranking.GoSource, seen map[string]bool) ([]Subprocess, []string) {
+	if source == nil {
+		return nil, []string{"captured source unavailable. Static evidence is incomplete."}
 	}
-	fset := token.NewFileSet()
-	_ = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
-		// An unreadable entry has no source evidence to collect. WalkDir may
-		// provide a nil entry with its error; skip it without dereferencing it.
-		if err == nil && d != nil {
-			if d.IsDir() {
-				switch d.Name() {
-				case ".git", "vendor", "node_modules":
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if filepath.Ext(path) != ".go" {
-				return nil
-			}
-			out = append(out, staticSubprocessesInFile(fset, absRoot, path, seen)...)
+	var out []Subprocess
+	var limitations []string
+	for _, path := range source.Paths() {
+		if ctx.Err() != nil {
+			limitations = append(limitations, "source inspection cancelled")
+			break
 		}
-		return nil
-	})
+		if filepath.Ext(path) != ".go" {
+			continue
+		}
+		file, err := source.Syntax(path)
+		if err != nil || file == nil {
+			limitations = append(limitations, "captured Go syntax unavailable: "+path)
+			continue
+		}
+		out = append(out, staticSubprocessesInFile(source.FileSet, source.Root, file, seen)...)
+	}
+
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Evidence[0] == out[j].Evidence[0] {
 			return out[i].Command < out[j].Command
 		}
 		return out[i].Evidence[0] < out[j].Evidence[0]
 	})
-	return out
+	return out, limitations
 }
 
-func staticSubprocessesInFile(fset *token.FileSet, root, path string, seen map[string]bool) []Subprocess {
-	file, err := parser.ParseFile(fset, path, nil, 0)
-	if err != nil {
-		return nil
-	}
+func staticSubprocessesInFile(fset *token.FileSet, root string, file *ast.File, seen map[string]bool) []Subprocess {
 	var out []Subprocess
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)

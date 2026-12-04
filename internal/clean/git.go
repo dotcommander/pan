@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
+	"github.com/dotcommander/pan/internal/gitexec"
 	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
@@ -58,9 +57,9 @@ func loadGitInfo(ctx context.Context, root string) gitInfo {
 		info.cause = err.Error()
 		return info
 	}
-	info.prefix = strings.TrimSpace(prefixOut)
+	info.prefix = strings.TrimSuffix(prefixOut, "\n")
 
-	trackedOut, err := gitRun(ctx, root, "ls-files", "--cached", "-z")
+	trackedOut, err := gitRun(ctx, root, "ls-files", "--full-name", "--cached", "-z")
 	if err != nil {
 		info.available = false
 		info.cause = err.Error()
@@ -70,7 +69,7 @@ func loadGitInfo(ctx context.Context, root string) gitInfo {
 		info.tracked[p] = true
 	}
 
-	ignoredOut, err := gitRun(ctx, root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	ignoredOut, err := gitRun(ctx, root, "ls-files", "--full-name", "--others", "--ignored", "--exclude-standard", "-z")
 	if err != nil {
 		info.available = false
 		info.cause = err.Error()
@@ -81,68 +80,6 @@ func loadGitInfo(ctx context.Context, root string) gitInfo {
 	}
 
 	return info
-}
-
-// loadHistory reads the latest all-ref commit for each tracked path, then
-// records deletions from a bounded all-ref history window. Staleness must not
-// depend on unrelated recent commits, while orphan evidence is intentionally
-// bounded by MaxHistoryCommits. History read failures degrade to absent history
-// rather than unknown repository state: the index sets were already read.
-func (g *gitInfo) loadHistory(ctx context.Context, root string, opts Options, files []FileInfo) {
-	g.loadStaleness(ctx, root, opts, files)
-
-	out, err := gitRun(ctx, root, "log", "--all", "--no-merges", "-n", strconv.Itoa(opts.Rules.MaxHistoryCommits),
-		"--name-status", "--format=%x01%cI")
-	if err != nil {
-		return
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "\t") {
-			g.recordDeletion(line)
-		}
-	}
-}
-
-// loadStaleness finds each tracked path's latest all-ref change. One bounded
-// command per path avoids losing an old path solely because a repository has
-// more history than the deletion evidence window.
-func (g *gitInfo) loadStaleness(ctx context.Context, root string, opts Options, files []FileInfo) {
-	now := opts.now()
-	seen := make(map[string]bool)
-	for _, file := range files {
-		if file.IsDir {
-			continue
-		}
-		path := g.repoRelative(file.RelPath)
-		if !g.tracked[path] || seen[path] {
-			continue
-		}
-		seen[path] = true
-		out, err := gitRun(ctx, root, "log", "--all", "--no-merges", "-1", "--format=%cI", "--", path)
-		if err != nil {
-			continue
-		}
-		when, err := time.Parse(time.RFC3339, strings.TrimSpace(out))
-		if err != nil {
-			continue
-		}
-		g.staleDays[path] = int(now.Sub(when).Hours() / 24)
-	}
-}
-
-func (g *gitInfo) recordDeletion(line string) {
-	fields := strings.Split(line, "\t")
-	if len(fields) < 2 {
-		return
-	}
-	status := fields[0]
-	paths := fields[1:]
-	// Rename and copy lines carry the old and new path; both count as
-	// touched, so only a plain deletion records a deleted path here.
-	isRenameOrCopy := strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C")
-	if !isRenameOrCopy && status == "D" && len(paths) > 0 {
-		g.deleted[paths[0]] = true
-	}
 }
 
 // repoRelative maps a scan-root-relative path to its repository-root key.
@@ -184,16 +121,8 @@ type gitCommandFactoryKey struct{}
 // gitRun executes one git plumbing command in dir with bounded output.
 // stdout is capped at maxGitOutputBytes; stderr is capped at 4 KiB.
 func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
-	// The command name is a constant and every argument arrives through
-	// cmd.Args: git runs as one direct argv process in dir, never through
-	// a shell.
-	cmd := exec.Command(cmdGit, args...)
-	if factory, ok := ctx.Value(gitCommandFactoryKey{}).(func(dir string, args ...string) *exec.Cmd); ok {
-		cmd = factory(dir, args...)
-	} else {
-		cmd.Dir = dir
-	}
-	result, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{
+	cmd := gitCommand(ctx, dir, args...)
+	result, err := gitexec.Run(ctx, cmd, ownedprocess.Limits{
 		StdoutBytes: maxGitOutputBytes,
 		StderrBytes: 4 << 10,
 	})
@@ -211,6 +140,13 @@ func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, reason)
 	}
 	return string(result.Stdout), nil
+}
+
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	if factory, ok := ctx.Value(gitCommandFactoryKey{}).(func(dir string, args ...string) *exec.Cmd); ok {
+		return factory(dir, args...)
+	}
+	return gitexec.Command(dir, args...)
 }
 
 func splitNUL(out string) []string {

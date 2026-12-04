@@ -132,7 +132,7 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 	var truncated bool
 	var err error
 	if source == nil {
-		truncated, err = addContentRisk(ctx, snap.Root, file.Path, patterns, riskContentRecorder(&risk, add))
+		truncated, err = addContentRisk(ctx, snap, file.Path, patterns, riskContentRecorder(&risk, add))
 	} else {
 		truncated = source.truncated
 		addContentRiskLines(source.lines, patterns, riskContentRecorder(&risk, add))
@@ -171,8 +171,8 @@ func addStructuralRisk(rel string, table riskTable, risk *FileRisk, add func(poi
 
 // addContentRisk scores bounded content patterns and reports whether the
 // read hit the line bound.
-func addContentRisk(ctx context.Context, root, rel string, patterns []riskPattern, add func(points int, lane, reason string, line int, text string, counted bool)) (bool, error) {
-	lines, truncated, err := readLines(ctx, filepath.Join(root, filepathFromSlash(rel)))
+func addContentRisk(ctx context.Context, snap analyze.Snapshot, rel string, patterns []riskPattern, add func(points int, lane, reason string, line int, text string, counted bool)) (bool, error) {
+	lines, truncated, err := readSourceLines(ctx, snap, rel)
 	if err != nil {
 		return false, fmt.Errorf("scan risk source %s: %w", rel, err)
 	}

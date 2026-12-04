@@ -6,7 +6,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // mergePhases reduces the phase list to at most maxPhases by merging the
@@ -73,9 +74,9 @@ func mergeName(a, b spec.Phase) string {
 // filename stem clustering. Files sharing a prefix (e.g., tool_read.go,
 // tool_write.go, tool_shell.go) cluster together. Each cluster with exported
 // symbols becomes its own phase.
-func splitLargePhases(phases []spec.Phase, ranked []symbols.RankedFile, root string, cfg Config) []spec.Phase {
+func splitLargePhases(phases []spec.Phase, ranked []ranking.GoRankedFile, root string, cfg Config) []spec.Phase {
 	// Build a lookup from relative path → RankedFile for re-extraction.
-	rankedByPath := make(map[string]symbols.RankedFile, len(ranked))
+	rankedByPath := make(map[string]ranking.GoRankedFile, len(ranked))
 	for _, rf := range ranked {
 		rankedByPath[relPath(root, rf.Path)] = rf
 	}
@@ -139,7 +140,7 @@ func singlePackage(files []string) bool {
 // clusterPhase builds one sub-phase from a file cluster, inheriting the
 // parent phase's kind and description when the cluster's own kind is
 // unknown.
-func clusterPhase(cl cluster, parent spec.Phase, rankedByPath map[string]symbols.RankedFile, cfg Config) spec.Phase {
+func clusterPhase(cl cluster, parent spec.Phase, rankedByPath map[string]ranking.GoRankedFile, cfg Config) spec.Phase {
 	name := capitalize(cl.name)
 	if name == "" {
 		name = parent.Name
@@ -153,7 +154,7 @@ func clusterPhase(cl cluster, parent spec.Phase, rankedByPath map[string]symbols
 		desc = parent.Description
 	}
 
-	clRanked := make([]symbols.RankedFile, 0, len(cl.files))
+	clRanked := make([]ranking.GoRankedFile, 0, len(cl.files))
 	for _, f := range cl.files {
 		if rf, ok := rankedByPath[f]; ok {
 			clRanked = append(clRanked, rf)

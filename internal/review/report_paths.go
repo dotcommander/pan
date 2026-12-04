@@ -1,45 +1,36 @@
 package review
 
 import (
+	"bytes"
+	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/dotcommander/pan/internal/analyze"
 )
 
-// ReportPaths returns snapshot paths that Pan's filesystem report fallback
-// considers as text evidence. The snapshot confines discovery and File.Size
-// bounds this final read to the already accepted per-file limit.
-func ReportPaths(root string, files []analyze.File) []string {
-	paths := make([]string, 0, len(files))
-	for _, file := range files {
-		if reportPathExcluded(file.Path) || !reportTextPath(root, file) {
+// ReportPaths returns admitted snapshot paths eligible as text evidence.
+func ReportPaths(snap analyze.Snapshot) ([]string, error) {
+	paths := make([]string, 0, len(snap.Files))
+	for _, file := range snap.Files {
+		data, present := snap.Source(file.Path)
+		if !present {
+			return nil, fmt.Errorf("report source capture missing: %s", file.Path)
+		}
+		if reportPathExcluded(file.Path) {
 			continue
 		}
-		paths = append(paths, file.Path)
+		if len(data) == 0 {
+			paths = append(paths, file.Path)
+			continue
+		}
+		_, ok, err := readReportTextPrefix(bytes.NewReader(data), int64(len(data)))
+		if err == nil && ok {
+			paths = append(paths, file.Path)
+		}
 	}
-	return paths
-}
-
-func reportTextPath(root string, file analyze.File) bool {
-	if file.Size <= 0 {
-		return false
-	}
-	absPath := filepath.Join(root, filepath.FromSlash(file.Path))
-	rel, err := filepath.Rel(root, absPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	f, err := os.Open(absPath)
-	if err != nil {
-		return false
-	}
-	_, ok, err := readReportTextPrefix(f, file.Size)
-	closeErr := f.Close()
-	return err == nil && closeErr == nil && ok
+	return paths, nil
 }
 
 // readReportTextPrefix mirrors Pan's bounded binary and UTF-8 gate. A

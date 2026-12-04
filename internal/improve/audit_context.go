@@ -6,6 +6,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
 )
@@ -49,7 +50,11 @@ func BuildAuditContext(ctx context.Context, root string, exclude []string) *Audi
 	if err != nil {
 		return nil
 	}
-	report := review.Compose(review.Packets{Risks: risks, Surface: surface, Effects: effects, Paths: review.ReportPaths(snap.Root, snap.Files)}, maxCandidateFiles)
+	paths, err := review.ReportPaths(snap)
+	if err != nil {
+		return nil
+	}
+	report := review.Compose(review.Packets{Risks: risks, Surface: surface, Effects: effects, Paths: paths}, maxCandidateFiles)
 	audit := AuditContext{
 		Source:          improveAuditSource,
 		RiskLanes:       auditRiskLanes(risks),
@@ -97,7 +102,7 @@ func auditFirstReadGroups(queue []review.ReadItem) []string {
 }
 
 func auditVerifyCommands(root string) []string {
-	verify := providerContextVerifyCommands(root)
+	verify := repo.VerifyCommands(root)
 	return sortedUnique([]string{verify.Build, verify.Test, verify.Vet})
 }
 

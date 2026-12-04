@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 const (
@@ -54,24 +56,9 @@ func writeContextHook(root string, force bool, result *ContextInitResult) error 
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read post-commit hook: %w", err)
 	}
-	if err := writePrivateFile(hook, []byte(contextHookScript), 0o755); err != nil {
+	if err := atomicfile.WriteWithOptions(hook, []byte(contextHookScript), 0o755, atomicfile.Options{ExactMode: true}); err != nil {
 		return fmt.Errorf("write post-commit hook: %w", err)
 	}
 	result.Written = append(result.Written, hook)
 	return nil
-}
-
-func writePrivateFile(path string, data []byte, mode os.FileMode) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Chmod(path, mode)
 }

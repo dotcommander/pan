@@ -25,7 +25,7 @@ func (s Service) ranked(ctx context.Context, root string, opts ranking.Options) 
 	if err != nil {
 		return analyze.Snapshot{}, nil, err
 	}
-	ranked := ranking.Rank(snap, repo.ModulePath(snap.Root), opts)
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), opts)
 	return snap, ranked, nil
 }
 
@@ -234,10 +234,10 @@ func (s Service) mapInputs(ctx context.Context, root string, opts codemap.Option
 	if err != nil {
 		return mapInputResult{}, err
 	}
-	ranked := ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{Intent: opts.Intent, Consumed: opts.Consumed, IncludeTests: opts.IncludeTests})
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{Intent: opts.Intent, Consumed: opts.Consumed, IncludeTests: opts.IncludeTests})
 	opts.Root, opts.Edges, opts.Captured = snap.Root, snap.Edges, snap.Captured
 	if opts.SymbolRefs {
-		if err := ranking.ApplySymbolReferenceBonus(snap, ranked); err != nil {
+		if err := ranking.ApplySymbolReferenceBonusContext(ctx, snap, ranked); err != nil {
 			return mapInputResult{}, err
 		}
 	}
@@ -355,7 +355,7 @@ func (s Service) Impact(ctx context.Context, root, selector string) (analyze.Sna
 	if err != nil {
 		return analyze.Snapshot{}, ImpactReport{}, err
 	}
-	ranked := ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{})
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
 	match, err := selectCallSymbol(ranked, selector)
 	if err != nil {
 		return snap, ImpactReport{}, err

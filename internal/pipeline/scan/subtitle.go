@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // subtitleFuncInfo holds the extracted data for a single function.
@@ -20,7 +22,7 @@ type subtitleFuncInfo struct {
 // subtitle is absent or too long to fit in the rendered chip.
 // Cross-package branch targets are resolved via a lazily built global
 // function map.
-func enrichSubtitles(root string, phases []spec.Phase) []spec.Phase {
+func enrichSubtitles(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
@@ -31,12 +33,12 @@ func enrichSubtitles(root string, phases []spec.Phase) []spec.Phase {
 
 	for pi, phase := range out {
 		pkgFiles := collectPackageFiles(phase, out)
-		files, fset := parseGoFiles(root, pkgFiles)
+		files, fset := parseGoFiles(root, pkgFiles, view)
 		if len(files) == 0 {
 			continue
 		}
 		funcs := buildSubtitleMap(files, fset)
-		enrichPhaseSubtitles(&out[pi], funcs, &globalFuncs, root, out)
+		enrichPhaseSubtitles(&out[pi], funcs, &globalFuncs, root, out, view)
 	}
 
 	return out
@@ -65,7 +67,7 @@ func buildSubtitleMap(files []*ast.File, fset *token.FileSet) map[string]subtitl
 // enrichPhaseSubtitles overlays doc-comment subtitles onto one phase's chip
 // and fork-branch stages, falling back to the global function map for
 // cross-package branch targets.
-func enrichPhaseSubtitles(phase *spec.Phase, funcs map[string]subtitleFuncInfo, globalFuncs *map[string]subtitleFuncInfo, root string, phases []spec.Phase) {
+func enrichPhaseSubtitles(phase *spec.Phase, funcs map[string]subtitleFuncInfo, globalFuncs *map[string]subtitleFuncInfo, root string, phases []spec.Phase, view *ranking.GoSource) {
 	for si, stage := range phase.Stages {
 		if stage.Chip != nil {
 			if info, ok := funcs[stage.Chip.Label]; ok {
@@ -73,7 +75,7 @@ func enrichPhaseSubtitles(phase *spec.Phase, funcs map[string]subtitleFuncInfo, 
 			}
 		}
 		if stage.Fork != nil {
-			enrichBranchSubtitles(stage.Fork, funcs, globalFuncs, root, phases)
+			enrichBranchSubtitles(stage.Fork, funcs, globalFuncs, root, phases, view)
 		}
 		phase.Stages[si] = stage
 	}
@@ -82,13 +84,13 @@ func enrichPhaseSubtitles(phase *spec.Phase, funcs map[string]subtitleFuncInfo, 
 // enrichBranchSubtitles overlays doc-comment subtitles onto one fork's
 // branches, resolving labels missing from the local map through the lazily
 // built global function map.
-func enrichBranchSubtitles(fork *spec.Fork, funcs map[string]subtitleFuncInfo, globalFuncs *map[string]subtitleFuncInfo, root string, phases []spec.Phase) {
+func enrichBranchSubtitles(fork *spec.Fork, funcs map[string]subtitleFuncInfo, globalFuncs *map[string]subtitleFuncInfo, root string, phases []spec.Phase, view *ranking.GoSource) {
 	for bi, branch := range fork.Branches {
 		info, ok := funcs[branch.Label]
 		if !ok {
 			// Local package miss — try the global function map as fallback.
 			if *globalFuncs == nil {
-				*globalFuncs = buildGlobalFuncMap(root, phases)
+				*globalFuncs = buildGlobalFuncMap(root, phases, view)
 			}
 			info, ok = (*globalFuncs)[branch.Label]
 			if !ok {
@@ -106,7 +108,7 @@ func enrichBranchSubtitles(fork *spec.Fork, funcs map[string]subtitleFuncInfo, g
 //
 // First occurrence wins so that the most-specific (earlier-phase) definition
 // is preferred when the same name appears in multiple packages.
-func buildGlobalFuncMap(root string, phases []spec.Phase) map[string]subtitleFuncInfo {
+func buildGlobalFuncMap(root string, phases []spec.Phase, view *ranking.GoSource) map[string]subtitleFuncInfo {
 	result := make(map[string]subtitleFuncInfo)
 
 	// Collect every unique file across all phases.
@@ -121,7 +123,7 @@ func buildGlobalFuncMap(root string, phases []spec.Phase) map[string]subtitleFun
 		}
 	}
 
-	files, fset := parseGoFiles(root, allFiles)
+	files, fset := parseGoFiles(root, allFiles, view)
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)

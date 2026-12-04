@@ -58,7 +58,7 @@ func handleB() {}
 func handleC() {}
 `)
 	phases := phase1([]string{rel}, "Run")
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Stages, 1)
@@ -92,7 +92,7 @@ func renderJSON()  {}
 func renderOther() {}
 `)
 	phases := phase1([]string{rel}, "Dispatch")
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	s := got[0].Stages[0]
@@ -125,7 +125,7 @@ func handleMsg(m string) {}
 func handleErr(e error)  {}
 `)
 	phases := phase1([]string{rel}, "Listen")
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	s := got[0].Stages[0]
@@ -152,7 +152,7 @@ func MetadataFloat(raw any) float64 {
 }
 `)
 	phases := phase1([]string{rel}, "MetadataFloat")
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.NotNil(t, got[0].Stages[0].Chip)
 	require.Nil(t, got[0].Stages[0].Fork)
@@ -180,7 +180,7 @@ func helper(x string) {
 }
 `)
 	phases := phase1([]string{rel}, "Run")
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	s := got[0].Stages[0]
@@ -206,7 +206,7 @@ func Execute() {
 }
 `)
 	phases := phase1([]string{rel}, "Execute")
-	got := detectFanouts(dir, phases)
+	got := detectFanouts(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Stages, 2, "should have chip + fanout")
@@ -239,7 +239,7 @@ func watchLoop() {}
 func handleShutdown() {}
 `)
 	phases := phase1([]string{rel}, "Start")
-	got := detectFanouts(dir, phases)
+	got := detectFanouts(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Stages, 2, "should have chip + fanout")
@@ -265,7 +265,7 @@ import "embed"
 var TemplateFS embed.FS
 `)
 	phases := phase1([]string{rel})
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	require.Empty(t, got)
 }
@@ -288,7 +288,7 @@ import "embed"
 var TemplateFS embed.FS
 `)
 	phases := phase1([]string{rel})
-	_, gotPhases := detectStores(dir, phases)
+	_, gotPhases := detectStores(dir, phases, testSource(t, dir))
 
 	require.Len(t, gotPhases, 1)
 	// The phase should now contain the original .go file plus the two .html files.
@@ -314,7 +314,7 @@ import "embed"
 var StaticFS embed.FS
 `)
 	phases := phase1([]string{rel})
-	_, gotPhases := detectStores(dir, phases)
+	_, gotPhases := detectStores(dir, phases, testSource(t, dir))
 
 	require.Len(t, gotPhases, 1)
 	assert.Contains(t, gotPhases[0].Files, "static/app.js", ".js file should be added")
@@ -338,7 +338,7 @@ func Save() {
 }
 `)
 	phases := phase1([]string{rel}, "Load", "Save")
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 2)
 
@@ -373,7 +373,7 @@ import (
 func Query() {}
 `)
 	phases := phase1([]string{rel})
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1, "a pgx import should yield exactly one datastore")
 	assert.Equal(t, "PostgreSQL", got[0].Name)
@@ -400,7 +400,7 @@ func Save() {
 }
 `)
 	phases := phase1([]string{rel}, "Load", "Save")
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	// Same path read+write → 1 store, 2 writers.
 	require.Len(t, got, 1, "dedup should produce a single store")
@@ -428,7 +428,7 @@ func Save() {
 }
 `)
 	phases := []spec.Phase{{Name: "Config", Files: []string{rel}}}
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Writers, 1)
@@ -457,7 +457,7 @@ func (s *service) SaveCache(tmpPath string) {
 }
 `)
 	phases := phase1([]string{rel}, "SaveConfig", "SaveCache")
-	got, _ := detectStores(dir, phases)
+	got, _ := detectStores(dir, phases, testSource(t, dir))
 
 	byName := make(map[string]spec.Store, len(got))
 	for _, store := range got {
@@ -502,7 +502,7 @@ func serveCollection(w http.ResponseWriter, r *http.Request) {}
 
 	// No chip labels — tests second pass (fallback that scans any function).
 	phases := phase1([]string{rel})
-	got := detectFanouts(dir, phases)
+	got := detectFanouts(dir, phases, testSource(t, dir))
 
 	require.Len(t, got, 1)
 	// Find the fanout stage.
@@ -558,7 +558,7 @@ func handleSmall() {
 		}},
 	}
 
-	got := detectForks(dir, phases)
+	got := detectForks(dir, phases, testSource(t, dir))
 
 	require.NotNil(t, got[0].Stages[0].Fork, "Dispatch should become a fork")
 	fork := got[0].Stages[0].Fork

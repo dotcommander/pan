@@ -8,14 +8,14 @@ import (
 
 	"github.com/dotcommander/pan/internal/pipeline/review"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // EnrichReview populates sb.ReviewFindings by running the review engine against
 // the comparison spec at reviewSpecPath. No-op when reviewSpecPath is empty or
 // no ranked files were supplied.
-func EnrichReview(ctx context.Context, sb *Storyboard, root string, ranked []symbols.RankedFile, reviewSpecPath string) {
-	sb.ReviewFindings = reviewFindings(ctx, root, ranked, reviewSpecPath)
+func EnrichReview(ctx context.Context, sb *Storyboard, root string, index *ranking.GoMap, reviewSpecPath string) {
+	sb.ReviewFindings = reviewFindings(ctx, root, index, reviewSpecPath)
 }
 
 // EnrichDiff populates sb.Diffs by comparing the live scan against the spec at
@@ -39,8 +39,8 @@ func EnrichCommandDrift(sb *Storyboard) {
 	sb.CommandDrift = commandDriftItems(sb, liveRunnableCommandIDs, liveCommandIDs, liveCommandSignatures, laneByName)
 }
 
-func reviewFindings(ctx context.Context, root string, ranked []symbols.RankedFile, specPath string) []ReviewFinding {
-	if specPath == "" || len(ranked) == 0 {
+func reviewFindings(ctx context.Context, root string, index *ranking.GoMap, specPath string) []ReviewFinding {
+	if specPath == "" || len(index.Ranked()) == 0 {
 		return nil
 	}
 	s, err := spec.Load(specPath)
@@ -51,7 +51,7 @@ func reviewFindings(ctx context.Context, root string, ranked []symbols.RankedFil
 			Message:  err.Error(),
 		}}
 	}
-	report := review.Review(ctx, s, root, ranked)
+	report := review.Review(ctx, s, root, index.Ranked(), index.Source())
 	out := make([]ReviewFinding, 0, len(report.Findings))
 	var coverageGaps []string
 	for _, finding := range report.Findings {

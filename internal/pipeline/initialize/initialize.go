@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 	"gopkg.in/yaml.v3"
 )

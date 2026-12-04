@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // TargetType indicates what kind of target was matched.
@@ -66,10 +66,10 @@ func slicesContainsFold(values []string, target string) bool {
 	return false
 }
 
-func rankedFileMatches(root, normTarget, rawTarget string, ranked []symbols.RankedFile, modeled map[string]bool) []string {
+func rankedFileMatches(root, normTarget, rawTarget string, ranked []ranking.GoRankedFile, modeled map[string]bool) []string {
 	files := make(map[string]bool)
 	for _, rf := range ranked {
-		if rf.FileSymbols == nil {
+		if rf.GoFileSymbols == nil {
 			continue
 		}
 		rel := normalizePath(rf.Path, root)
@@ -174,35 +174,25 @@ func fileMatches(phaseFile, normTarget, rawTarget string) bool {
 	return false
 }
 
-func expandPhaseFiles(files []string, root string) []string {
+func expandPhaseFiles(files []string, root string, source *ranking.GoSource) []string {
 	var out []string
 	for _, f := range files {
 		clean := filepath.Clean(f)
 		out = append(out, clean)
-		out = append(out, expandGlobFiles(clean, root)...)
+		out = append(out, expandGlobFiles(clean, root, source)...)
 	}
 	return out
 }
 
-func expandGlobFiles(path, root string) []string {
+func expandGlobFiles(path, root string, source *ranking.GoSource) []string {
 	if !spec.HasGlobMeta(path) {
 		return nil
 	}
-	abs := path
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(root, abs)
-	}
-	matches, err := filepath.Glob(abs)
-	if err != nil {
+	if source == nil {
 		return nil
 	}
-	files := make([]string, 0, len(matches))
-	for _, match := range matches {
-		if relative, err := filepath.Rel(root, match); err == nil {
-			files = append(files, relative)
-		}
-	}
-	return files
+	matches, _ := source.Glob(normalizePath(path, root))
+	return matches
 }
 
 func extractAllStageLabels(stages []spec.Stage) []string {

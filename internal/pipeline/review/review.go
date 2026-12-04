@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // Severity ranks a finding's urgency.
@@ -89,16 +89,20 @@ func (r *Report) CountBySeverity(sev Severity) int {
 
 // Review checks a spec against the codebase represented by ranked Pan files.
 // root is the absolute project root. ranked is the full Pan output.
-func Review(_ context.Context, s *spec.Spec, root string, ranked []symbols.RankedFile) *Report {
+func Review(_ context.Context, s *spec.Spec, root string, ranked []ranking.GoRankedFile, source *ranking.GoSource) *Report {
 	report := &Report{SpecPath: root}
 
+	if source == nil {
+		report.Findings = append(report.Findings, Finding{Check: checkNameCoverageConfidence, Severity: High, Message: "captured source inventory is unavailable"})
+		return report
+	}
 	symIdx := buildSymbolIndex(root, ranked)
 
-	report.Findings = append(report.Findings, checkExistence(s, root)...)
-	report.Findings = append(report.Findings, checkPhaseOrphans(s, root)...)
-	report.Findings = append(report.Findings, checkSymbolCoverage(s, root, symIdx)...)
+	report.Findings = append(report.Findings, checkExistence(s, root, source)...)
+	report.Findings = append(report.Findings, checkPhaseOrphans(s, root, source)...)
+	report.Findings = append(report.Findings, checkSymbolCoverage(s, root, symIdx, source)...)
 	report.Findings = append(report.Findings, checkStoreFreshness(s, symIdx)...)
-	report.Findings = append(report.Findings, checkCoverageGap(s, root, ranked)...)
+	report.Findings = append(report.Findings, checkCoverageGap(s, root, ranked, source)...)
 	if s.Coverage.IsLow() {
 		report.Findings = append(report.Findings, Finding{
 			Check:    checkNameCoverageConfidence,

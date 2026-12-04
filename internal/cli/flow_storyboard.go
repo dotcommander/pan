@@ -13,7 +13,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/app"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/pipeline/auditpacket"
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/storyboard"
@@ -79,7 +79,7 @@ func (c FlowStoryboardCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx co
 	}
 	sb, provenance := result.Storyboard, result.HelpProvenance
 	if c.AuditJSON || c.AuditMarkdown {
-		packet := auditpacket.Build(ctx, sb, absRoot, auditpacket.Options{HelpProvenance: provenance, CommandHelpExecuted: provenance == "executed"})
+		packet := auditpacket.Build(ctx, sb, absRoot, result.Source, auditpacket.Options{HelpProvenance: provenance, CommandHelpExecuted: provenance == "executed"})
 		var body []byte
 		if c.AuditJSON {
 			body, err = auditpacket.RenderJSON(packet)

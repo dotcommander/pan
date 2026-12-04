@@ -119,7 +119,7 @@ func TestEffectsWithOptionsSupportsParsedLanguages(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"client.py": "fetch('https://example.test')\n"})
-	snap := analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "client.py", Language: "python"}}}
+	snap := captureFixture(analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "client.py", Language: "python"}}})
 	report, err := EffectsWithOptions(t.Context(), snap, EffectsOptions{Language: "python"})
 	if err != nil || len(report.Files) != 1 || report.Files[0].Effects[0].Kind != kindHTTP {
 		t.Fatalf("report = %+v, err = %v", report, err)
@@ -130,7 +130,7 @@ func TestEffectsWithOptionsIgnoresCallsInComments(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"client.py": "# fetch('https://example.test')\nvalue = 1\n"})
-	snap := analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "client.py", Language: "python"}}}
+	snap := captureFixture(analyze.Snapshot{Root: dir, Files: []analyze.File{{Path: "client.py", Language: "python"}}})
 	report, err := EffectsWithOptions(t.Context(), snap, EffectsOptions{Language: analyze.LanguagePython})
 	if err != nil {
 		t.Fatal(err)

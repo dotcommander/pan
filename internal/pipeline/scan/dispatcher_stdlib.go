@@ -2,13 +2,14 @@ package scan
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // stdlibCommandFunction records the source location and direct local calls of
@@ -28,16 +29,16 @@ type stdlibCommandFunction struct {
 // Only constants present in switch cases are commands. This intentionally
 // excludes canonicalization aliases such as commandConfigAlias = "config",
 // which compare to a command but never select a command lane themselves.
-func findStdlibFlagCommandFiles(root string) (map[string]string, map[string]map[string]bool) {
-	commandFiles, commandLocalFiles, _ := analyzeStdlibFlagCommands(root)
+func findStdlibFlagCommandFiles(root string, view *ranking.GoSource) (map[string]string, map[string]map[string]bool) {
+	commandFiles, commandLocalFiles, _ := analyzeStdlibFlagCommands(root, view)
 	return commandFiles, commandLocalFiles
 }
 
 // CommandsReachingFunction returns the command lanes whose primary local call
 // closure reaches target. The boolean reports whether target is a function in
 // a recognized root-package stdlib dispatcher.
-func CommandsReachingFunction(root, target string) ([]string, bool) {
-	_, _, commandFunctions := analyzeStdlibFlagCommands(root)
+func CommandsReachingFunction(root, target string, view *ranking.GoSource) ([]string, bool) {
+	_, _, commandFunctions := analyzeStdlibFlagCommands(root, view)
 	found := false
 	var commands []string
 	for command, functions := range commandFunctions {
@@ -68,8 +69,8 @@ type stdlibCommandIndex struct {
 // analyzeStdlibFlagCommands recognizes the root stdlib-flag dispatcher shape
 // and returns (dispatch entry files, same-package file closures, function
 // closures) keyed by command value. Every map is nil when the shape is absent.
-func analyzeStdlibFlagCommands(root string) (commandFiles map[string]string, localFiles map[string]map[string]bool, functionClosures map[string]map[string]bool) {
-	index, ok := indexRootPackage(root)
+func analyzeStdlibFlagCommands(root string, view *ranking.GoSource) (commandFiles map[string]string, localFiles map[string]map[string]bool, functionClosures map[string]map[string]bool) {
+	index, ok := indexRootPackage(root, view)
 	if !ok {
 		return nil, nil, nil
 	}
@@ -92,19 +93,19 @@ func analyzeStdlibFlagCommands(root string) (commandFiles map[string]string, loc
 // and indexes their string constants and top-level functions. The boolean is
 // false when the directory is unreadable or lacks either a main function or a
 // flag import.
-func indexRootPackage(root string) (*stdlibCommandIndex, bool) {
-	entries, err := os.ReadDir(root)
+func indexRootPackage(root string, view *ranking.GoSource) (*stdlibCommandIndex, bool) {
+	entries, err := view.ReadDir(root)
 	if err != nil {
 		return nil, false
 	}
 	index := &stdlibCommandIndex{
-		fset:      token.NewFileSet(),
+		fset:      view.FileSet,
 		filePaths: make(map[*ast.File]string, len(entries)),
 		functions: make(map[string]stdlibCommandFunction),
 		constants: make(map[string]string),
 	}
 	for _, entry := range entries {
-		index.addEntry(root, entry)
+		index.addEntry(root, entry, view)
 	}
 	if !index.hasMain || !index.hasFlag {
 		return nil, false
@@ -114,12 +115,12 @@ func indexRootPackage(root string) (*stdlibCommandIndex, bool) {
 
 // addEntry folds one directory entry into the index, skipping directories,
 // non-Go files, tests, unparseable files, and non-main packages.
-func (idx *stdlibCommandIndex) addEntry(root string, entry os.DirEntry) {
+func (idx *stdlibCommandIndex) addEntry(root string, entry os.DirEntry, view *ranking.GoSource) {
 	if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") {
 		return
 	}
 	path := filepath.Join(root, entry.Name())
-	file, parseErr := parser.ParseFile(idx.fset, path, nil, 0)
+	file, parseErr := view.Syntax(path)
 	if parseErr != nil || file.Name.Name != mainIdent {
 		return
 	}

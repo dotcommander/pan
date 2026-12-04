@@ -1,12 +1,13 @@
 package scan
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
-	"os/exec"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 const maxGitErrorBytes = 4 << 10
@@ -42,56 +43,19 @@ func readGitBounded(ctx context.Context, root string, outputCap int, args ...str
 	if _, ok := gitSubcommand(args); !ok {
 		return "", fmt.Errorf("git subcommand not allowlisted for read-only use: %v", args)
 	}
-	// The command name is a constant and every argument passes the
-	// read-only allowlist: git runs as one direct argv process in root,
-	// never through a shell.
-	cmd := exec.CommandContext(ctx, "git")
-	cmd.Dir = root
-	cmd.Args = append(cmd.Args, args...)
-	stdout, err := cmd.StdoutPipe()
+	result, err := gitexec.Run(ctx, gitexec.Command(root, args...), ownedprocess.Limits{StdoutBytes: outputCap, StderrBytes: maxGitErrorBytes})
 	if err != nil {
-		return "", fmt.Errorf("git stdout: %w", err)
-	}
-	var stderr limitWriter
-	stderr.remaining = maxGitErrorBytes
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start git: %w", err)
-	}
-	out, readErr := io.ReadAll(io.LimitReader(stdout, int64(outputCap)+1))
-	if readErr != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return "", fmt.Errorf("read git output: %w", readErr)
-	}
-	if len(out) > outputCap {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return "", fmt.Errorf("git output exceeded %d bytes", outputCap)
-	}
-	if err := cmd.Wait(); err != nil {
+		if errors.Is(err, ownedprocess.ErrOutputLimit) {
+			return "", fmt.Errorf("git output exceeded %d bytes: %w", outputCap, err)
+		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+		if detail := strings.TrimSpace(string(result.Stderr)); detail != "" {
 			return "", fmt.Errorf("git command: %w: %s", err, detail)
 		}
 		return "", fmt.Errorf("git command: %w", err)
 	}
+	out := result.Stdout
 	return string(out), nil
-}
-
-type limitWriter struct {
-	bytes.Buffer
-	remaining int
-}
-
-func (w *limitWriter) Write(p []byte) (int, error) {
-	original := len(p)
-	if len(p) > w.remaining {
-		p = p[:w.remaining]
-	}
-	_, _ = w.Buffer.Write(p)
-	w.remaining -= len(p)
-	return original, nil
 }

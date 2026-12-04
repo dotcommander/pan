@@ -2,37 +2,31 @@ package scan
 
 import (
 	"bufio"
+	"bytes"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/ranking"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // readModulePath reads the module directive from go.mod in root.
 // Returns ("", false) if go.mod is absent or unparseable.
-func readModulePath(root string) (string, bool) {
-	f, err := os.Open(filepath.Join(root, "go.mod"))
+func readModulePath(root string, view *ranking.GoSource) (string, bool) {
+	data, err := view.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return "", false
 	}
-	defer f.Close() //nolint:errcheck
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module ")), true
-		}
-	}
-	return "", false
+	module := repo.ModulePathBytes(data)
+	return module, module != ""
 }
 
 // findCommandFiles scans dir for *.go files that contain a newXCmd/NewXCmd constructor.
 // Returns map[commandName]relativeFilePath relative to the repo root.
-func findCommandFiles(dir string) (map[string]string, error) {
-	entries, err := os.ReadDir(dir)
+func findCommandFiles(dir string, view *ranking.GoSource) (map[string]string, error) {
+	entries, err := view.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +42,7 @@ func findCommandFiles(dir string) (map[string]string, error) {
 		}
 
 		absPath := filepath.Join(dir, e.Name())
-		if !fileHasNewCmdConstructor(absPath) {
+		if !fileHasNewCmdConstructor(absPath, view) {
 			continue
 		}
 
@@ -73,21 +67,20 @@ func findCommandFiles(dir string) (map[string]string, error) {
 // internal/commands/ + newXCmd() shape is absent. Only top-level cmd/*.go files
 // are scanned; the root command (Use first token == binary name, or named
 // "root") is skipped. The command name is the first token of the Use field.
-func findCobraCommandsInCmd(root, modulePath string) map[string]string {
+func findCobraCommandsInCmd(root, modulePath string, view *ranking.GoSource) map[string]string {
 	cmdDir := filepath.Join(root, "cmd")
-	entries, err := os.ReadDir(cmdDir)
+	entries, err := view.ReadDir(cmdDir)
 	if err != nil {
 		return nil
 	}
 	binary := filepath.Base(modulePath)
-	fset := token.NewFileSet()
 	result := make(map[string]string)
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
 			continue
 		}
 		abs := filepath.Join(cmdDir, e.Name())
-		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		f, perr := view.Syntax(abs)
 		if perr != nil {
 			continue
 		}
@@ -158,14 +151,13 @@ func compositeLitStringField(lit *ast.CompositeLit, field string) string {
 }
 
 // fileHasNewCmdConstructor reports whether the file at path contains a Cobra command constructor.
-func fileHasNewCmdConstructor(path string) bool {
-	f, err := os.Open(path)
+func fileHasNewCmdConstructor(path string, view *ranking.GoSource) bool {
+	data, err := view.ReadFile(path)
 	if err != nil {
 		return false
 	}
-	defer f.Close() //nolint:errcheck
 
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		if newCmdPattern.MatchString(scanner.Text()) {
 			return true

@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"github.com/dotcommander/pan/internal/config"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/executable"
 )
 
 const sampleSize = 65536
@@ -204,23 +206,21 @@ func environmentPath(path string) bool {
 }
 
 func executableFormat(sample []byte) string {
-	if len(sample) >= 4 && bytes.Equal(sample[:4], []byte{0x7f, 'E', 'L', 'F'}) {
+	switch executable.Recognize(sample) {
+	case executable.ELF:
 		return "ELF"
-	}
-	if len(sample) >= 4 {
-		switch string(sample[:4]) {
-		case "\xfe\xed\xfa\xce", "\xfe\xed\xfa\xcf", "\xce\xfa\xed\xfe", "\xcf\xfa\xed\xfe":
+	case executable.MachO:
+		return "Mach-O"
+	case executable.Fat32BE, executable.Fat32LE, executable.Fat64BE, executable.Fat64LE:
+		if isMachOFat(sample) {
 			return "Mach-O"
-		case "\xca\xfe\xba\xbe", "\xca\xfe\xba\xbf", "\xbe\xba\xfe\xca", "\xbf\xba\xfe\xca":
-			if isMachOFat(sample) {
-				return "Mach-O"
-			}
 		}
-	}
-	if len(sample) >= 64 && bytes.Equal(sample[:2], []byte{'M', 'Z'}) {
-		offset := binary.LittleEndian.Uint32(sample[0x3c:0x40])
-		if offset <= uint32(len(sample)-4) && bytes.Equal(sample[offset:offset+4], []byte{'P', 'E', 0, 0}) {
-			return "PE"
+	case executable.MZ:
+		if len(sample) >= 64 {
+			offset := binary.LittleEndian.Uint32(sample[0x3c:0x40])
+			if offset <= uint32(len(sample)-4) && bytes.Equal(sample[offset:offset+4], []byte{'P', 'E', 0, 0}) {
+				return "PE"
+			}
 		}
 	}
 	return ""
@@ -230,8 +230,9 @@ func isMachOFat(sample []byte) bool {
 	if len(sample) < 8 {
 		return false
 	}
+	header := executable.Recognize(sample)
 	var order binary.ByteOrder = binary.BigEndian
-	if bytes.Equal(sample[:4], []byte{0xbe, 0xba, 0xfe, 0xca}) || bytes.Equal(sample[:4], []byte{0xbf, 0xba, 0xfe, 0xca}) {
+	if header == executable.Fat32LE || header == executable.Fat64LE {
 		order = binary.LittleEndian
 	}
 	narch := order.Uint32(sample[4:8])
@@ -239,7 +240,7 @@ func isMachOFat(sample []byte) bool {
 		return false
 	}
 	entrySize := uint32(20)
-	if bytes.Equal(sample[:4], []byte{0xca, 0xfe, 0xba, 0xbf}) || bytes.Equal(sample[:4], []byte{0xbf, 0xba, 0xfe, 0xca}) {
+	if header == executable.Fat64BE || header == executable.Fat64LE {
 		entrySize = 32
 	}
 	return uint64(8)+uint64(narch)*uint64(entrySize) <= uint64(len(sample))

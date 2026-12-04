@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 type closeFailTar struct {

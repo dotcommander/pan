@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 const maxPrepArtifactReason = 600

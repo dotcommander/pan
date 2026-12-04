@@ -8,8 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/executable"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // FindSourceRoot returns the nearest directory at or above specDir that
@@ -91,22 +95,18 @@ func DataDir() (string, error) {
 // module-path segment), then package.json ("name" field), then the directory
 // basename, and finally falling back to "myproject".
 func ProjectName(dir string) string {
-	// Try go.mod: "module github.com/owner/NAME"
-	if raw, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "module ") {
-				mod := strings.TrimPrefix(line, "module ")
-				mod = strings.TrimSpace(mod)
-				parts := strings.Split(mod, "/")
-				if len(parts) > 0 {
-					return parts[len(parts)-1]
-				}
-			}
+	return ProjectNameFrom(dir, os.ReadFile)
+}
+
+// ProjectNameFrom resolves the project name using the supplied manifest reader.
+func ProjectNameFrom(dir string, read func(string) ([]byte, error)) string {
+	if data, err := read(filepath.Join(dir, "go.mod")); err == nil {
+		if module := repo.ModulePathBytes(data); module != "" {
+			return path.Base(module)
 		}
 	}
 	// Try package.json: { "name": "..." }
-	if raw, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+	if raw, err := read(filepath.Join(dir, "package.json")); err == nil {
 		var pkg struct {
 			Name string `json:"name"`
 		}
@@ -124,7 +124,7 @@ func ProjectName(dir string) string {
 // ScanOutputPath returns the default output path for a freshly scanned
 // spec: <DataDir>/<project-name>.yaml. It ensures DataDir exists so a
 // caller can write the scan result directly.
-func ScanOutputPath(dir string) (string, error) {
+func ScanOutputPath(projectName string) (string, error) {
 	dd, err := DataDir()
 	if err != nil {
 		return "", err
@@ -132,7 +132,7 @@ func ScanOutputPath(dir string) (string, error) {
 	if err := os.MkdirAll(dd, 0o750); err != nil {
 		return "", fmt.Errorf("create data dir: %w", err)
 	}
-	return filepath.Join(dd, ProjectName(dir)+".yaml"), nil
+	return filepath.Join(dd, projectName+".yaml"), nil
 }
 
 // Resolve turns a user-supplied spec argument into a filesystem path.
@@ -208,33 +208,9 @@ func isExecutableBinary(path string) bool {
 	if err != nil || n < 4 {
 		return false
 	}
-	return isMachOMagic(hdr) || isELFMagic(hdr) || isPEMagic(hdr)
-}
-
-// isMachOMagic reports whether hdr is one of the Mach-O magic numbers:
-// 32/64-bit in either byte order, plus the fat-binary magic.
-func isMachOMagic(hdr [4]byte) bool {
-	switch hdr {
-	case [4]byte{0xcf, 0xfa, 0xed, 0xfe}:
-		return true
-	case [4]byte{0xfe, 0xed, 0xfa, 0xcf}:
-		return true
-	case [4]byte{0xce, 0xfa, 0xed, 0xfe}:
-		return true
-	case [4]byte{0xfe, 0xed, 0xfa, 0xce}:
-		return true
-	case [4]byte{0xca, 0xfe, 0xba, 0xbe}:
+	switch executable.Recognize(hdr[:]) {
+	case executable.ELF, executable.MachO, executable.Fat32BE, executable.MZ:
 		return true
 	}
 	return false
-}
-
-// isELFMagic reports whether hdr is the ELF magic \x7fELF.
-func isELFMagic(hdr [4]byte) bool {
-	return hdr[0] == 0x7f && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F'
-}
-
-// isPEMagic reports whether hdr starts with the Windows PE MZ magic.
-func isPEMagic(hdr [4]byte) bool {
-	return hdr[0] == 'M' && hdr[1] == 'Z'
 }

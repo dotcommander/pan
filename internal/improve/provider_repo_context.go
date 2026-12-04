@@ -3,10 +3,6 @@ package improve
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
@@ -21,7 +17,7 @@ const providerReviewChangeDays = 30
 
 // unknownVerification marks a verification command that could not be derived
 // from a recognized project layout.
-const unknownVerification = "(unknown)"
+const unknownVerification = repo.UnknownVerification
 
 // repoContextBrief is the source-oriented projection used by repo_context
 // brief. It keeps command, Git, instruction, map, and ownership evidence
@@ -42,17 +38,8 @@ type repoContextBoot struct {
 	Status analyze.Status `json:"status"`
 }
 
-type repoContextVerification struct {
-	Build string `json:"build"`
-	Test  string `json:"test"`
-	Vet   string `json:"vet,omitempty"`
-}
-
-type repoContextGitState struct {
-	Branch string   `json:"branch"`
-	Dirty  []string `json:"dirty,omitempty"`
-	Recent []string `json:"recent,omitempty"`
-}
+type repoContextVerification = repo.Verification
+type repoContextGitState = repo.GitState
 
 // repoContextOwnershipRow reports structural ownership evidence only; it
 // does not infer people or teams from paths.
@@ -75,7 +62,7 @@ func (r *providerReader) repoContextBrief(ctx context.Context, snap analyze.Snap
 		Action: "brief",
 		Boot:   repoContextBoot{Root: snap.Root, Status: snap.Status},
 		Digest: scan.Overview(snap),
-		Verify: providerContextVerifyCommands(snap.Root),
+		Verify: repo.VerifyCommands(snap.Root),
 		Git:    providerContextGitStateFor(ctx, snap.Root),
 		Rules:  rules,
 		Map: codemap.Build(ranked, codemap.Options{
@@ -96,6 +83,10 @@ func (r *providerReader) repoContextAudit(ctx context.Context, snap analyze.Snap
 	if err != nil {
 		return nil, err
 	}
+	paths, err := review.ReportPaths(snap)
+	if err != nil {
+		return nil, err
+	}
 	report := review.Compose(review.Packets{
 		Overview: scan.Overview(snap),
 		Risks:    sources.Risks,
@@ -103,7 +94,7 @@ func (r *providerReader) repoContextAudit(ctx context.Context, snap analyze.Snap
 		Effects:  sources.Effects,
 		Hygiene:  scan.Hygiene(ctx, snap.Root, snap),
 		Changes:  scan.Changes(ctx, snap.Root, providerReviewChangeDays, limit, time.Time{}),
-		Paths:    review.ReportPaths(snap.Root, snap.Files),
+		Paths:    paths,
 	}, limit)
 	return map[string]any{
 		"action":       "audit",
@@ -141,56 +132,6 @@ func providerContextAllowedPaths(paths []string, excluded map[string]bool) []str
 	return allowed
 }
 
-func providerContextVerifyCommands(root string) repoContextVerification {
-	if providerContextFileExists(root, "go.mod") {
-		return repoContextVerification{Build: "go build ./...", Test: "go test ./...", Vet: "go vet ./..."}
-	}
-	if providerContextFileExists(root, "package.json") {
-		return repoContextVerification{Build: "npm run build", Test: "npm test"}
-	}
-	return repoContextVerification{Build: unknownVerification, Test: unknownVerification}
-}
-
 func providerContextGitStateFor(ctx context.Context, root string) repoContextGitState {
-	state := repoContextGitState{Branch: providerContextGitOutput(ctx, "-C", root, "branch", "--show-current")}
-	if state.Branch == "" {
-		state.Branch = "(none)"
-	}
-	state.Dirty = providerContextGitLines(ctx, "-C", root, "status", "--short")
-	state.Recent = providerContextGitLines(ctx, "-C", root, "log", "-3", "--format=%s")
-	return state
-}
-
-func providerContextFileExists(root, name string) bool {
-	info, err := os.Stat(filepath.Join(root, name))
-	return err == nil && !info.IsDir()
-}
-
-func providerContextGitOutput(ctx context.Context, args ...string) string {
-	return strings.TrimSpace(providerContextGitRawOutput(ctx, args...))
-}
-
-// providerContextGitRawOutput returns git output with trailing line endings
-// removed. Leading whitespace is preserved: line-oriented git output such as
-// `status --short` encodes staged/unstaged state in leading status columns,
-// and trimming it would rewrite the first line's status code.
-func providerContextGitRawOutput(ctx context.Context, args ...string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	// #nosec G204 -- the executable is fixed and arguments are generated locally.
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.WaitDelay = 2 * time.Second
-	output, err := captureImproveCommand(ctx, cmd)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimRight(string(output.Stdout), "\r\n")
-}
-
-func providerContextGitLines(ctx context.Context, args ...string) []string {
-	output := providerContextGitRawOutput(ctx, args...)
-	if output == "" {
-		return nil
-	}
-	return strings.Split(output, "\n")
+	return repo.BriefState(ctx, root, improveOutputLimits(ctx))
 }

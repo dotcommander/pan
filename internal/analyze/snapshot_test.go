@@ -68,6 +68,17 @@ func TestBuildIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// FileSet contains an atomic cache pointer whose identity is process-local.
+	// Compare its source locations and all remaining snapshot facts separately.
+	for path, file := range first.GoSyntax.Files {
+		other := second.GoSyntax.Files[path]
+		if other == nil || first.GoSyntax.FileSet.Position(file.Pos()) != second.GoSyntax.FileSet.Position(other.Pos()) || first.GoSyntax.FileSet.Position(file.End()) != second.GoSyntax.FileSet.Position(other.End()) {
+			t.Fatalf("syntax positions changed for %s", path)
+		}
+	}
+	firstSyntax, secondSyntax := *first.GoSyntax, *second.GoSyntax
+	firstSyntax.FileSet, secondSyntax.FileSet = nil, nil
+	first.GoSyntax, second.GoSyntax = &firstSyntax, &secondSyntax
 	if !reflect.DeepEqual(first, second) {
 		t.Fatal("two builds of the same tree produced different snapshots")
 	}

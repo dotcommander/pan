@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,8 @@ type QueryRequest struct {
 	File       string
 	Line       int
 	Column     int
+	content    []byte
+	hasContent bool
 }
 
 // Query answers one capability query for the symbol at the request's
@@ -130,44 +133,13 @@ type QueryRequest struct {
 // error is reserved for caller misuse (unknown capability) rather than
 // environment facts.
 func (s *Service) Query(ctx context.Context, root string, req QueryRequest) (QueryResult, error) {
-	if !isValidCapability(req.Capability) {
-		return QueryResult{}, fmt.Errorf("lsp: unknown capability %q", req.Capability)
-	}
-	result := QueryResult{Status: "unavailable", Capability: req.Capability, Line: req.Line, Column: req.Column}
-	absFile, err := filepath.Abs(req.File)
-	if err != nil {
-		return QueryResult{}, fmt.Errorf("lsp: resolve file: %w", err)
-	}
-	result.File = absFile
-
-	env, ok := s.resolveQueryEnv(&result, absFile)
-	if !ok {
-		return result, nil
-	}
-	result.Language = env.language.Language
-	result.Server = env.command
-
-	client, err := s.dial(ctx, env.command)
-	if err != nil {
-		result.Reason = ReasonServerStart
-		result.Detail = boundedDetail(err.Error())
-		return result, nil
-	}
-	defer func() {
-		_ = client.Shutdown(context.Background())
-	}()
-
-	qctx, cancel := context.WithTimeout(ctx, s.rules.Timeout)
-	defer cancel()
-	if err := openDocument(qctx, client, root, absFile, env); err != nil {
-		return queryFailed(result, err), nil
-	}
-	query := capabilityQuery{client: client, capability: req.Capability, file: absFile, line: req.Line, column: req.Column}
-	if err := runCapability(qctx, &result, query); err != nil {
-		return queryFailed(result, err), nil
-	}
-	result.Status = "ok"
-	return result, nil
+	var result QueryResult
+	err := s.WithSession(ctx, root, nil, func(session *Session) error {
+		var err error
+		result, err = session.Query(ctx, req)
+		return err
+	})
+	return result, err
 }
 
 // isValidCapability reports whether capability is one of the four bounded
@@ -192,11 +164,24 @@ type queryEnv struct {
 // available server command, and reads the bounded document content. ok is
 // false when result already carries the typed unavailable reason the caller
 // must return verbatim.
-func (s *Service) resolveQueryEnv(result *QueryResult, file string) (queryEnv, bool) {
-	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() {
-		result.Reason = ReasonFileMissing
-		return queryEnv{}, false
+func (s *Service) resolveQueryEnv(result *QueryResult, file string, source SourceReader) (queryEnv, bool) {
+	var content []byte
+	var size int64
+	if source != nil {
+		var ok bool
+		content, ok = source(file)
+		if !ok {
+			result.Reason = ReasonFileMissing
+			return queryEnv{}, false
+		}
+		size = int64(len(content))
+	} else {
+		info, err := os.Stat(file)
+		if err != nil || !info.Mode().IsRegular() {
+			result.Reason = ReasonFileMissing
+			return queryEnv{}, false
+		}
+		size = info.Size()
 	}
 	lang, ok := s.languageFor(filepath.Ext(file))
 	if !ok {
@@ -210,27 +195,26 @@ func (s *Service) resolveQueryEnv(result *QueryResult, file string) (queryEnv, b
 		result.Detail = "tried: " + strings.Join(lang.Servers, ", ")
 		return queryEnv{}, false
 	}
-	if info.Size() > maxOpenBytes {
+	if size > maxOpenBytes {
 		result.Reason = ReasonFileTooLarge
-		result.Detail = fmt.Sprintf("file is %d bytes; didOpen is capped at %d", info.Size(), maxOpenBytes)
+		result.Detail = fmt.Sprintf("file is %d bytes; didOpen is capped at %d", size, maxOpenBytes)
 		return queryEnv{}, false
 	}
-	content, err := os.ReadFile(file)
-	if err != nil {
-		result.Reason = ReasonFileMissing
-		result.Detail = err.Error()
+	if source == nil {
+		var err error
+		content, err = readBoundedDocument(file)
+		if err != nil {
+			result.Reason = ReasonFileMissing
+			result.Detail = boundedDetail(err.Error())
+			return queryEnv{}, false
+		}
+	}
+	if len(content) > maxOpenBytes {
+		result.Reason = ReasonFileTooLarge
+		result.Detail = fmt.Sprintf("file is %d bytes; didOpen is capped at %d", len(content), maxOpenBytes)
 		return queryEnv{}, false
 	}
 	return queryEnv{language: lang, command: command, content: content}, true
-}
-
-// openDocument initializes the session and publishes the document content
-// so the server can answer queries about the file.
-func openDocument(qctx context.Context, client *Client, root, file string, env queryEnv) error {
-	if err := client.Initialize(qctx, root); err != nil {
-		return err
-	}
-	return client.DidOpen(qctx, file, env.language.Language, string(env.content))
 }
 
 // capabilityQuery is one capability query bound to its session client and
@@ -378,4 +362,14 @@ func boundedDetail(detail string) string {
 		detail = detail[:maxDetail]
 	}
 	return detail
+}
+
+// readBoundedDocument also bounds files that grow after their initial stat.
+func readBoundedDocument(file string) ([]byte, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxOpenBytes+1))
 }

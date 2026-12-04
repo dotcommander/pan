@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // ─── detectSources ────────────────────────────────────────────────────────────
@@ -12,7 +14,7 @@ import (
 // detectSources populates Phase.Sources by scanning import paths for known
 // external-boundary packages (HTTP clients, database drivers, message queues).
 // It uses AST parsing of each phase's Go files to extract import declarations.
-func detectSources(root string, phases []spec.Phase) []spec.Phase {
+func detectSources(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
@@ -22,7 +24,7 @@ func detectSources(root string, phases []spec.Phase) []spec.Phase {
 	signals := sourceSignals()
 
 	for pi, phase := range out {
-		files, _ := parseGoFiles(root, phase.Files)
+		files, _ := parseGoFiles(root, phase.Files, view)
 		if len(files) == 0 {
 			continue
 		}

@@ -3,13 +3,14 @@ package scan
 import (
 	"bytes"
 	"go/ast"
-	"go/parser"
 	"go/printer"
 	"go/token"
 	"path/filepath"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // ─── fork helpers ─────────────────────────────────────────────────────────────
@@ -118,15 +119,15 @@ func dedupBranches(branches []spec.Branch) []spec.Branch {
 
 // parseGoFiles parses the given relative paths under root.
 // Files that fail to parse are silently skipped.
-func parseGoFiles(root string, relPaths []string) ([]*ast.File, *token.FileSet) {
-	fset := token.NewFileSet()
+func parseGoFiles(root string, relPaths []string, view *ranking.GoSource) ([]*ast.File, *token.FileSet) {
+	fset := view.FileSet
 	var files []*ast.File
 	for _, rel := range relPaths {
 		if strings.HasSuffix(rel, "_test.go") {
 			continue
 		}
 		abs := filepath.Join(root, rel)
-		f, err := parser.ParseFile(fset, abs, nil, parser.ParseComments)
+		f, err := view.Syntax(abs)
 		if err != nil {
 			continue // tolerate partial failures
 		}

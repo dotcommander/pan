@@ -2,7 +2,6 @@
 package atomicfile
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -13,18 +12,30 @@ import (
 // Write replaces path atomically. It preserves an existing file's mode and
 // uses mode for a new file.
 func Write(path string, data []byte, mode os.FileMode) error {
-	return writeFile(path, data, mode, replaceFile)
+	return WriteWithOptions(path, data, mode, Options{ParentMode: 0o750})
+}
+
+// Options controls how a replacement treats the parent and an existing destination.
+type Options struct {
+	// ParentMode is the mode for newly created directories. Zero requires an existing parent.
+	ParentMode os.FileMode
+	// ExactMode applies the requested permissions even when replacing an existing file.
+	ExactMode bool
+}
+
+// WriteWithOptions atomically replaces path using the requested publication policy.
+func WriteWithOptions(path string, data []byte, mode os.FileMode, options Options) error {
+	return streamFileWith(path, mode, replaceFile, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, defaultOps(options))
 }
 
 // WriteNew publishes path only when it does not already exist. It avoids the
 // check-then-replace race by linking the completed temporary file into place.
 func WriteNew(path string, data []byte, mode os.FileMode) error {
-	return writeFile(path, data, mode, publishNew)
-}
-
-func writeFile(path string, data []byte, mode os.FileMode, publish func(string, string) error) error {
-	return streamFile(path, mode, publish, func(w io.Writer) error {
-		_, err := io.Copy(w, bytes.NewReader(data))
+	return StreamNew(path, mode, func(w io.Writer) error {
+		_, err := w.Write(data)
 		return err
 	})
 }
@@ -51,13 +62,19 @@ type stagedFile interface {
 type fileOps struct {
 	create  func(string, string) (stagedFile, error)
 	syncDir func(string) error
+	options Options
 }
 
 func streamFile(path string, mode os.FileMode, publish func(string, string) error, write func(io.Writer) error) error {
-	return streamFileWith(path, mode, publish, write, fileOps{
+	return streamFileWith(path, mode, publish, write, defaultOps(Options{ParentMode: 0o750}))
+}
+
+func defaultOps(options Options) fileOps {
+	return fileOps{
+		options: options,
 		create:  func(dir, pattern string) (stagedFile, error) { return os.CreateTemp(dir, pattern) },
 		syncDir: syncDir,
-	})
+	}
 }
 
 func streamFileWith(path string, mode os.FileMode, publish func(string, string) error, write func(io.Writer) error, ops fileOps) error {
@@ -66,8 +83,13 @@ func streamFileWith(path string, mode os.FileMode, publish func(string, string) 
 		return err
 	}
 	dir := filepath.Dir(path)
-	if mkdirErr := os.MkdirAll(dir, 0o750); mkdirErr != nil {
-		return fmt.Errorf("create output directory: %w", mkdirErr)
+	if ops.options.ExactMode {
+		effectiveMode = mode
+	}
+	if ops.options.ParentMode != 0 {
+		if mkdirErr := os.MkdirAll(dir, ops.options.ParentMode); mkdirErr != nil {
+			return fmt.Errorf("create output directory: %w", mkdirErr)
+		}
 	}
 	tmp, err := ops.create(dir, ".pan-*.tmp")
 	if err != nil {

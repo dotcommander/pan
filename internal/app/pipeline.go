@@ -9,7 +9,7 @@ import (
 	"github.com/dotcommander/pan/internal/pipeline/render"
 	"github.com/dotcommander/pan/internal/pipeline/review"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // PipelineRender loads the spec named by specArg and renders its HTML page.
@@ -68,11 +68,11 @@ func (s Service) PipelineReview(ctx context.Context, specArg, repoRoot string, i
 		return "", nil, err
 	}
 	root := spec.ProjectRootForSpec(loaded, specPath, repoRoot)
-	index := symbols.New(root, symbols.Config{})
+	index := ranking.NewGo(root, ranking.GoConfig{})
 	if err := index.Build(ctx); err != nil {
 		return "", nil, fmt.Errorf("symbols build: %w", err)
 	}
-	return specPath, review.Review(ctx, loaded, root, index.Ranked()), nil
+	return specPath, review.Review(ctx, loaded, root, index.Ranked(), index.Source()), nil
 }
 
 // loadPipelineSpec resolves a spec argument (literal path, bare name, or

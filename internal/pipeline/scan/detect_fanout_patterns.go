@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+	"github.com/dotcommander/pan/internal/routefact"
 )
 
 // addCommandFanout detects Cobra AddCommand clusters in a function body.
@@ -66,12 +67,12 @@ const commandWord = "command"
 // method name recognized by handlerFanout.
 func isHandlerMethod(name string) bool {
 	switch name {
-	case "Handle", "HandleFunc",
-		"Get", "Post", "Put", "Delete", "Patch",
-		"Method", "Route", "Mount":
+	case "Method", "Route", "Mount":
 		return true
+	case "Head", "Options", "Connect", "Trace":
+		return false
 	}
-	return false
+	return routefact.IsNetHTTPRegistration(name) || routefact.HTTPVerb(name) != ""
 }
 
 // handlerFanout detects HTTP handler registration patterns in a function body.

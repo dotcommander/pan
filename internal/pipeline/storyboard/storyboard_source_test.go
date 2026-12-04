@@ -10,7 +10,7 @@ import (
 )
 
 func TestBuildKeepsExplicitScanWarning(t *testing.T) {
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title:    "Warnings",
 		Coverage: &spec.Coverage{Represented: 1, Total: 3},
 	}, "", "scan build failed: partial output")
@@ -73,7 +73,7 @@ func TestMissingSourceSnippetDoesNotBlockRendering(t *testing.T) {
 		}},
 	}
 
-	sb := Build(s, t.TempDir(), "")
+	sb := buildFixture(t, s, t.TempDir(), "")
 	if len(sb.Prelude) != 1 || len(sb.Prelude[0].Stages) != 1 {
 		t.Fatalf("unexpected model: %#v", sb)
 	}
@@ -97,7 +97,7 @@ func TestSourceSnippetStaysInsideSourceRoot(t *testing.T) {
 		`const secret = "outside"`,
 	})
 
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Outside",
 		Phases: []spec.Phase{{
 			Name: "Run",
@@ -170,7 +170,7 @@ func TestSourceSnippetIsTrimmedAndCapped(t *testing.T) {
 		"   " + longLine + "   ",
 	})
 
-	sb := Build(&spec.Spec{
+	sb := buildFixture(t, &spec.Spec{
 		Title: "Snippet",
 		Phases: []spec.Phase{{
 			Name: "Run",

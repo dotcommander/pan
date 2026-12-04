@@ -3,7 +3,7 @@ package scan
 import (
 	"sort"
 
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // importGraph maps relative file path → set of relative file paths it imports (internal only).
@@ -12,11 +12,11 @@ type importGraphT map[string][]string
 // buildImportGraph constructs a file-level import graph from the ranked file list.
 // It maps each file's relative path to the relative paths of internal files it imports.
 // "Internal" means the import path has the module prefix.
-func buildImportGraph(ranked []symbols.RankedFile, root string) importGraphT {
+func buildImportGraph(ranked []ranking.GoRankedFile, root string) importGraphT {
 	// Build importPath → []relPath index (one package can span multiple files).
 	importToFiles := make(map[string][]string, len(ranked))
 	for _, rf := range ranked {
-		if rf.FileSymbols == nil || rf.ImportPath == "" {
+		if rf.GoFileSymbols == nil || rf.ImportPath == "" {
 			continue
 		}
 		rel := relPath(root, rf.Path)
@@ -25,7 +25,7 @@ func buildImportGraph(ranked []symbols.RankedFile, root string) importGraphT {
 
 	graph := make(importGraphT, len(ranked))
 	for _, rf := range ranked {
-		if rf.FileSymbols == nil {
+		if rf.GoFileSymbols == nil {
 			continue
 		}
 		rel := relPath(root, rf.Path)

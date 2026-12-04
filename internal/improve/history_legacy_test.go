@@ -1,7 +1,6 @@
 package improve
 
 import (
-	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,7 +8,7 @@ import (
 	"time"
 )
 
-func TestHistoryLoadsSchemaLessJanitorJSONLAndRepairsMirror(t *testing.T) {
+func TestHistoryLoadsSchemaLessJanitorJSONLReadOnly(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "history.jsonl")
 	want := legacyHistoryRecord()
@@ -27,45 +26,8 @@ func TestHistoryLoadsSchemaLessJanitorJSONLAndRepairsMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLegacyHistoryRecord(t, records, want)
-	mirrored, err := history.loadSQLite()
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertLegacyHistoryRecord(t, mirrored, want)
-}
-
-func TestHistoryLoadsJanitorSQLiteWithoutJSONL(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "history.jsonl")
-	want := legacyHistoryRecord()
-	seedJanitorSQLite(t, historyDBPath(path), want)
-
-	records, err := NewHistory(path).Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertLegacyHistoryRecord(t, records, want)
-}
-
-func TestHistoryAppendMigratesSQLiteOnlyLegacyLedger(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "history.jsonl")
-	legacy := legacyHistoryRecord()
-	seedJanitorSQLite(t, historyDBPath(path), legacy)
-	history := NewHistory(path)
-	if err := history.Append(Record{RepoPath: legacy.RepoPath, RunType: RunTypeRefactor, Success: true, Outcome: string(OutcomeSuccess)}); err != nil {
-		t.Fatal(err)
-	}
-	records, err := history.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(records) != 2 {
-		t.Fatalf("records = %#v", records)
-	}
-	assertLegacyHistoryRecord(t, records[:1], legacy)
-	if records[1].Schema != HistorySchema || records[1].RunType != RunTypeRefactor {
-		t.Fatalf("appended record = %#v", records[1])
+	if _, err := os.Stat(historyDBPath(path)); !os.IsNotExist(err) {
+		t.Fatalf("read-only load created database: %v", err)
 	}
 }
 
@@ -124,56 +86,6 @@ func legacyHistoryWire(record Record) map[string]any {
 		"target_context":       record.Target,
 		"refactor_context":     record.Refactor,
 		"candidate_packet":     record.Candidates,
-	}
-}
-
-func seedJanitorSQLite(t *testing.T, path string, record Record) {
-	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE runs (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		jsonl_index INTEGER NOT NULL UNIQUE,
-		timestamp TEXT NOT NULL DEFAULT '', strategy_id TEXT NOT NULL DEFAULT '', run_type TEXT NOT NULL DEFAULT '',
-		repo_path TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
-		success INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT '', fee_earned REAL NOT NULL DEFAULT 0,
-		lines_deleted INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, net_line_reduction INTEGER NOT NULL DEFAULT 0, dry_run INTEGER NOT NULL DEFAULT 0,
-		symbols_deleted INTEGER NOT NULL DEFAULT 0, symbols_added INTEGER NOT NULL DEFAULT 0, symbols_modified INTEGER NOT NULL DEFAULT 0,
-		net_symbol_reduction INTEGER NOT NULL DEFAULT 0, structural_metrics INTEGER NOT NULL DEFAULT 0,
-		prep_context_json TEXT NOT NULL DEFAULT '', target_context_json TEXT NOT NULL DEFAULT '', refactor_context_json TEXT NOT NULL DEFAULT '', candidate_packet_json TEXT NOT NULL DEFAULT ''
-	)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prep, err := json.Marshal(record.Prep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := json.Marshal(record.Target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refactor, err := json.Marshal(record.Refactor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidates, err := json.Marshal(record.Candidates)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec(`INSERT INTO runs(
-		jsonl_index, timestamp, strategy_id, run_type, repo_path, branch, provider, model, success, reason, outcome, fee_earned,
-		lines_deleted, lines_added, net_line_reduction, dry_run, symbols_deleted, symbols_added, symbols_modified, net_symbol_reduction,
-		structural_metrics, prep_context_json, target_context_json, refactor_context_json, candidate_packet_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		0, record.Timestamp.Format(time.RFC3339Nano), record.StrategyID, record.RunType, record.RepoPath, record.Branch, record.Provider, record.Model,
-		1, record.Reason, record.Outcome, record.FeeEarned, record.LinesDeleted, record.LinesAdded, record.NetReduction, 1,
-		record.SymbolsDeleted, record.SymbolsAdded, record.SymbolsModified, record.NetSymbolReduction, 1, string(prep), string(target), string(refactor), string(candidates))
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 

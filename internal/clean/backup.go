@@ -2,16 +2,16 @@ package clean
 
 import (
 	"archive/tar"
-	"errors"
-
 	"compress/gzip"
+	"errors"
 	"fmt"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 // backupPrefix names pre-apply backups inside the archive directory.

@@ -8,7 +8,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // kindMethod is the symbols-table kind for method symbols.
@@ -16,7 +17,7 @@ const kindMethod = "method"
 
 // stageCandidate is one symbol under consideration for a phase chip.
 type stageCandidate struct {
-	sym        symbols.Symbol
+	sym        ranking.GoSymbol
 	importedBy int
 	filePath   string // repo-relative path (from rf.Path)
 }
@@ -27,7 +28,7 @@ type stageCandidate struct {
 // The list is capped at maxStages; overflow count is returned as the second value
 // so the caller can set Phase.TruncatedCount — "+N more" never materialises as a chip.
 // For Boot phases with no exported symbols, falls back to main() if present.
-func extractStages(files []symbols.RankedFile, maxStages int, kind spec.PhaseKind) ([]spec.Stage, int) {
+func extractStages(files []ranking.GoRankedFile, maxStages int, kind spec.PhaseKind) ([]spec.Stage, int) {
 	candidates := stageCandidates(files)
 	if len(candidates) == 0 && kind == spec.PhaseKindBoot {
 		candidates = bootFallbackCandidates(files)
@@ -39,7 +40,7 @@ func extractStages(files []symbols.RankedFile, maxStages int, kind spec.PhaseKin
 
 // stageCandidates collects the exported, non-utility function and method
 // symbols from non-utility files.
-func stageCandidates(files []symbols.RankedFile) []stageCandidate {
+func stageCandidates(files []ranking.GoRankedFile) []stageCandidate {
 	var candidates []stageCandidate
 	for _, rf := range files {
 		// Skip utility-role files — they provide helpers, not pipeline steps.
@@ -58,7 +59,7 @@ func stageCandidates(files []symbols.RankedFile) []stageCandidate {
 // eligibleStageSymbol reports whether a symbol can become a pipeline chip:
 // a real (non-universe) identifier, exported, function/method/fn kind, and
 // not generated plumbing, an accessor, or a utility symbol.
-func eligibleStageSymbol(sym symbols.Symbol) bool {
+func eligibleStageSymbol(sym ranking.GoSymbol) bool {
 	if !token.IsIdentifier(sym.Name) || types.Universe.Lookup(sym.Name) != nil {
 		return false
 	}
@@ -89,7 +90,7 @@ func eligibleStageSymbol(sym symbols.Symbol) bool {
 
 // bootFallbackCandidates collects receiverless main() functions from the
 // files as the entry-point chip for a Boot phase with no exported symbols.
-func bootFallbackCandidates(files []symbols.RankedFile) []stageCandidate {
+func bootFallbackCandidates(files []ranking.GoRankedFile) []stageCandidate {
 	var candidates []stageCandidate
 	for _, rf := range files {
 		for _, sym := range rf.Symbols {
@@ -190,7 +191,7 @@ func chipStyle(name string) spec.ChipStyle {
 }
 
 // shouldBeWide returns true for heavyweight stages that should span extra width.
-func shouldBeWide(sym symbols.Symbol) bool {
+func shouldBeWide(sym ranking.GoSymbol) bool {
 	if sym.LineSpan() > 50 {
 		return true
 	}
@@ -203,7 +204,7 @@ func shouldBeWide(sym symbols.Symbol) bool {
 
 // chipSubtitle derives a concise subtitle from a symbol's signature and receiver.
 // Returns "" if no meaningful subtitle can be produced.
-func chipSubtitle(sym symbols.Symbol) string {
+func chipSubtitle(sym ranking.GoSymbol) string {
 	sig := strings.TrimSpace(sym.Signature)
 	if sig == "" || sig == "()" || sig == "{}" {
 		return ""
@@ -238,7 +239,7 @@ func condenseSignature(sig string) string {
 
 // signatureStatsFallback renders an over-long signature as parameter and
 // result counts, keeping the receiver prefix when present.
-func signatureStatsFallback(sym symbols.Symbol, sig string) string {
+func signatureStatsFallback(sym ranking.GoSymbol, sig string) string {
 	parts := []string{}
 	if sym.ParamCount > 0 {
 		parts = append(parts, fmt.Sprintf("%d params", sym.ParamCount))
@@ -258,7 +259,7 @@ func signatureStatsFallback(sym symbols.Symbol, sig string) string {
 
 // resultSummary summarizes a single-result signature with its return type
 // when extractable, or result counts otherwise.
-func resultSummary(sym symbols.Symbol, sig string) string {
+func resultSummary(sym ranking.GoSymbol, sig string) string {
 	if sym.ResultCount != 1 {
 		return fmt.Sprintf("→ %d results", sym.ResultCount)
 	}

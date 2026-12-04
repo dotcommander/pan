@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/pipeline/storyboard"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 func hasLead(p Packet, id string) bool {
@@ -63,7 +64,11 @@ func main() {
 		t.Fatalf("write main.go: %v", err)
 	}
 
-	p := Build(context.Background(), storyboard.Storyboard{ProjectName: "subprocess"}, root, Options{})
+	sourceView, err := ranking.NewGoSource(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Build(context.Background(), storyboard.Storyboard{ProjectName: "subprocess"}, root, sourceView, Options{})
 
 	found := map[string]bool{}
 	for _, s := range p.Subprocesses {
@@ -90,7 +95,7 @@ func TestBuildPacketLeadsAndRoundTrip(t *testing.T) {
 		Stores:      []storyboard.Store{{Name: "db", Writers: []storyboard.Writer{{Stage: "save"}}}},
 		Diffs:       []storyboard.DiffItem{{Area: "cmd", Status: "missing", Detail: "x"}},
 	}
-	p := Build(context.Background(), sb, "/tmp/demo-not-a-repo", Options{HelpProvenance: "skipped (off)"})
+	p := Build(context.Background(), sb, "/tmp/demo-not-a-repo", nil, Options{HelpProvenance: "skipped (off)"})
 	if p.Schema != Schema {
 		t.Fatalf("schema = %q, want %q", p.Schema, Schema)
 	}
@@ -122,7 +127,7 @@ func TestBuildPacketLeadsAndRoundTrip(t *testing.T) {
 func TestExecutedHelpAddsExecutionLeadAndSubprocess(t *testing.T) {
 	t.Parallel()
 	sb := storyboard.Storyboard{ProjectName: "demo"}
-	p := Build(context.Background(), sb, "/tmp/demo-not-a-repo", Options{
+	p := Build(context.Background(), sb, "/tmp/demo-not-a-repo", nil, Options{
 		HelpProvenance:      "executed",
 		CommandHelpExecuted: true,
 	})

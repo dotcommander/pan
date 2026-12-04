@@ -2,14 +2,13 @@ package scan
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // mainIdent is the shared spelling of Go's entrypoint identifiers: the
@@ -23,53 +22,18 @@ const mainIdent = "main"
 // packages exist (multi-binary repos) the shallowest path wins, ties broken
 // alphabetically, so a root main.go beats a nested cmd/<x>/main.go. Returns ""
 // when no entrypoint is found, letting the caller fall back to ranking order.
-func findMainEntrypoint(absRoot string) string {
-	fset := token.NewFileSet()
+func findMainEntrypoint(absRoot string, view *ranking.GoSource) string {
 	var candidates []string
-	_ = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, err error) error {
-		if err == nil {
-			return visitEntrypointCandidate(fset, absRoot, path, d, &candidates)
+	for _, rel := range view.Paths() {
+		if strings.HasSuffix(rel, "_test.go") {
+			continue
 		}
-		return nil
-	})
+		file, err := view.Syntax(rel)
+		if err == nil && file.Name.Name == mainIdent && declaresFuncMain(file) {
+			candidates = append(candidates, rel)
+		}
+	}
 	return pickEntrypoint(candidates)
-}
-
-// visitEntrypointCandidate records path as an entrypoint candidate when it is
-// a non-test Go file in package main declaring a top-level func main;
-// directories that are never analyzed prune the walk.
-func visitEntrypointCandidate(fset *token.FileSet, absRoot, path string, d fs.DirEntry, candidates *[]string) error {
-	if d.IsDir() {
-		switch d.Name() {
-		case "testdata", "vendor", "node_modules":
-			return filepath.SkipDir
-		}
-		if path != absRoot && strings.HasPrefix(d.Name(), ".") {
-			return filepath.SkipDir
-		}
-		return nil
-	}
-	if isMainPackageFile(fset, path) {
-		*candidates = append(*candidates, relPath(absRoot, path))
-	}
-	return nil
-}
-
-// isMainPackageFile reports whether path is a non-test Go file whose package
-// clause is main and that declares a top-level func main().
-func isMainPackageFile(fset *token.FileSet, path string) bool {
-	if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-		return false
-	}
-	pf, perr := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly)
-	if perr != nil || pf.Name == nil || pf.Name.Name != mainIdent {
-		return false
-	}
-	ff, ferr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-	if ferr != nil {
-		return false
-	}
-	return declaresFuncMain(ff)
 }
 
 // declaresFuncMain reports whether the file declares a receiverless
@@ -109,12 +73,12 @@ func pickEntrypoint(candidates []string) string {
 // phase it uses the real func main() location (e.g. "cmd/Pan" or, for a
 // root entrypoint, "main.go"), falling back to the top-ranked Boot file's
 // directory. All other phases use the phase Name directly.
-func buildBreadcrumb(absRoot string, phases []spec.Phase) string {
+func buildBreadcrumb(absRoot string, phases []spec.Phase, view *ranking.GoSource) string {
 	if len(phases) == 0 {
 		return ""
 	}
 	waypoints := make([]string, 0, len(phases))
-	waypoints = append(waypoints, bootWaypoint(absRoot, phases[0]))
+	waypoints = append(waypoints, bootWaypoint(absRoot, phases[0], view))
 	for _, phase := range phases[1:] {
 		waypoints = append(waypoints, phase.Name)
 	}
@@ -124,8 +88,8 @@ func buildBreadcrumb(absRoot string, phases []spec.Phase) string {
 // bootWaypoint names the first waypoint: the real func main() location, or
 // when absent, the top-ranked Boot file's directory prefix, or finally the
 // phase name itself.
-func bootWaypoint(absRoot string, boot spec.Phase) string {
-	if entry := findMainEntrypoint(absRoot); entry != "" {
+func bootWaypoint(absRoot string, boot spec.Phase, view *ranking.GoSource) string {
+	if entry := findMainEntrypoint(absRoot, view); entry != "" {
 		return entry
 	}
 	if len(boot.Files) > 0 {

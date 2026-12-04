@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,7 +43,9 @@ const refactorKindFunction = "function"
 // the admitted snapshot. It is structural evidence, not a refactor verdict.
 func RefactorSignatures(ctx context.Context, snap analyze.Snapshot) (RefactorReport, error) {
 	buckets := map[refactorKey][]RefactorSite{}
-	fset := token.NewFileSet()
+	if err := snap.EnsureGoSyntax(ctx); err != nil {
+		return RefactorReport{}, err
+	}
 	for _, item := range snap.Files {
 		if item.Language != analyze.LanguageGo || item.Generated || isTestPath(item.Path) {
 			continue
@@ -53,23 +53,22 @@ func RefactorSignatures(ctx context.Context, snap analyze.Snapshot) (RefactorRep
 		if err := ctx.Err(); err != nil {
 			return RefactorReport{}, err
 		}
-		if err := collectRefactorSites(item, snap.Root, fset, buckets); err != nil {
+		if err := collectRefactorSites(item, snap, buckets); err != nil {
 			return RefactorReport{}, err
 		}
 	}
 	return refactorGroups(buckets), nil
 }
 
-func collectRefactorSites(item analyze.File, root string, fset *token.FileSet, buckets map[refactorKey][]RefactorSite) error {
-	full := filepath.Join(root, filepath.FromSlash(item.Path))
-	source, err := os.ReadFile(full)
-	if err != nil {
-		return fmt.Errorf("read refactor source %s: %w", item.Path, err)
+func collectRefactorSites(item analyze.File, snap analyze.Snapshot, buckets map[refactorKey][]RefactorSite) error {
+	file, ok := snap.GoSyntax.Files[item.Path]
+	if !ok {
+		return fmt.Errorf("captured refactor source %s unavailable", item.Path)
 	}
-	file, err := parser.ParseFile(fset, full, source, 0)
-	if err != nil {
+	if err := snap.GoSyntax.Errors[item.Path]; err != nil {
 		return fmt.Errorf("parse refactor source %s: %w", item.Path, err)
 	}
+	fset := snap.GoSyntax.FileSet
 	for _, decl := range file.Decls {
 		if err := addRefactorDeclaration(item.Path, file.Name.Name, decl, fset, buckets); err != nil {
 			return err

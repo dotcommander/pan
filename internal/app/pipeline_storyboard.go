@@ -9,7 +9,7 @@ import (
 	"github.com/dotcommander/pan/internal/pipeline/scan"
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 	"github.com/dotcommander/pan/internal/pipeline/storyboard"
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // StoryboardOptions controls optional storyboard enrichments.
@@ -27,6 +27,7 @@ type StoryboardResult struct {
 	Root           string
 	RefreshPath    string
 	HelpProvenance string
+	Source         *ranking.GoSource `json:"-"`
 }
 
 // PipelineStoryboard scans root and adds only explicitly requested live
@@ -37,18 +38,19 @@ func (s Service) PipelineStoryboard(ctx context.Context, root string, opts Story
 		return StoryboardResult{}, fmt.Errorf("resolve root: %w", err)
 	}
 	result := StoryboardResult{Root: absRoot}
+	index := ranking.NewGo(absRoot, ranking.GoConfig{})
+	scanned, err := scan.ScanIndex(ctx, index, scan.Config{MaxPhases: opts.MaxPhases, MaxStages: opts.MaxStages})
+	if err != nil {
+		return result, err
+	}
+	result.Source = index.Source()
 	if opts.RefreshSpec {
-		refresh, refreshErr := storyboard.RefreshStaleSpec(ctx, absRoot, opts.MaxPhases, opts.MaxStages, opts.RefreshAfter)
-		// Refresh is advisory; the current repository can still be scanned.
+		refresh, refreshErr := storyboard.RefreshStaleSpec(absRoot, spec.ProjectNameFrom(absRoot, index.Source().ReadFile), scanned, opts.RefreshAfter)
 		if refreshErr == nil {
 			result.RefreshPath = refresh.Path
 		}
 	}
-	scanned, err := scan.Scan(ctx, absRoot, scan.Config{MaxPhases: opts.MaxPhases, MaxStages: opts.MaxStages})
-	if err != nil {
-		return result, err
-	}
-	sb := storyboard.Build(scanned, absRoot, "")
+	sb := storyboard.Build(scanned, index.Source(), "")
 	commands, provenance, helpErr := storyboard.ResolveCommandHelpWithOptions(ctx, opts.CommandHelp, absRoot, s.deps.Config.CommandHelp)
 	result.HelpProvenance = provenance
 	sb.Commands, sb.CommandHelp = commands, provenance
@@ -56,7 +58,6 @@ func (s Service) PipelineStoryboard(ctx context.Context, root string, opts Story
 	if helpErr != nil {
 		return result, helpErr
 	}
-	sb.Commands, sb.CommandHelp = commands, provenance
 	compare := opts.Compare
 	if compare == "" {
 		compare = result.RefreshPath
@@ -73,11 +74,7 @@ func (s Service) PipelineStoryboard(ctx context.Context, root string, opts Story
 		if resolveErr != nil {
 			return result, resolveErr
 		}
-		index := symbols.New(absRoot, symbols.Config{})
-		if buildErr := index.Build(ctx); buildErr != nil {
-			return result, fmt.Errorf("symbols build: %w", buildErr)
-		}
-		storyboard.EnrichReview(ctx, &sb, absRoot, index.Ranked(), path)
+		storyboard.EnrichReview(ctx, &sb, absRoot, index, path)
 	}
 	storyboard.EnrichCommandDrift(&sb)
 	result.Storyboard, result.HelpProvenance = sb, provenance

@@ -2,12 +2,13 @@ package storyboard
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 func (sources sourceContext) phasesFromSpec(phases []spec.Phase) []Phase {
@@ -74,26 +75,23 @@ func joinLabelParts(left, right string) string {
 
 func (sources sourceContext) sourceStage(label, sourceFile string, sourceLine int) Stage {
 	stage := Stage{Label: label, Role: inferStageRole(label, sourceFile), SourceFile: sourceFile, SourceLine: sourceLine}
-	if sources.sourceRoot != "" && sourceFile != "" && sourceLine > 0 {
-		stage.CodeSnippet = readSourceSnippet(sources.sourceRoot, sourceFile, sourceLine)
+	if sources.view != nil && sourceFile != "" && sourceLine > 0 {
+		stage.CodeSnippet = readSourceSnippet(sources.view, sourceFile, sourceLine)
 	}
 	return stage
 }
 
-func readSourceSnippet(sourceRoot, sourceFile string, sourceLine int) string {
-	path, ok := sourcePath(sourceRoot, sourceFile)
+func readSourceSnippet(view *ranking.GoSource, sourceFile string, sourceLine int) string {
+	path, ok := sourcePath(view.Root, sourceFile)
 	if !ok {
 		return ""
 	}
-	file, err := os.Open(path)
+	data, err := view.ReadFile(path)
 	if err != nil {
 		return ""
 	}
-	defer func() {
-		_ = file.Close()
-	}()
 
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 1024), 1024*1024)
 	line := 1
 	for scanner.Scan() {

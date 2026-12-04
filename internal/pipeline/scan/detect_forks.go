@@ -5,6 +5,8 @@ import (
 	"go/token"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // detectForks walks each phase's Go files and replaces chip stages whose label
@@ -12,12 +14,12 @@ import (
 // (switch, if/else-if chain, or select with 2+ arms) with a Fork stage.
 //
 // Only the first fork-like construct found in each matching function is used.
-func detectForks(root string, phases []spec.Phase) []spec.Phase {
+func detectForks(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
 	for pi, phase := range out {
-		files, fset := parseGoFiles(root, phase.Files)
+		files, fset := parseGoFiles(root, phase.Files, view)
 		if len(files) == 0 {
 			continue
 		}
@@ -25,7 +27,7 @@ func detectForks(root string, phases []spec.Phase) []spec.Phase {
 		// Build function line-span map for wide detection. Use all files from
 		// sibling sub-phases (same package directory) so cross-sub-phase
 		// branch target lookups resolve correctly after splitLargePhases.
-		funcSpans := buildFuncSpans(root, phase, out)
+		funcSpans := buildFuncSpans(root, phase, out, view)
 		replacePhaseForks(fset, files, labelIdx, funcSpans, &out[pi])
 	}
 
@@ -34,9 +36,9 @@ func detectForks(root string, phases []spec.Phase) []spec.Phase {
 
 // buildFuncSpans parses every sibling file in the phase's package directory
 // and maps top-level function name → body line span.
-func buildFuncSpans(root string, phase spec.Phase, allPhases []spec.Phase) map[string]int {
+func buildFuncSpans(root string, phase spec.Phase, allPhases []spec.Phase, view *ranking.GoSource) map[string]int {
 	pkgFiles := collectPackageFiles(phase, allPhases)
-	allFiles, allFset := parseGoFiles(root, pkgFiles)
+	allFiles, allFset := parseGoFiles(root, pkgFiles, view)
 	funcSpans := make(map[string]int)
 	for _, f := range allFiles {
 		for _, decl := range f.Decls {

@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 // Action status labels shared by results and the manifest.
@@ -345,28 +346,18 @@ func safeJoin(root, rel string) (string, error) {
 			return "", fmt.Errorf("path %q traverses a parent directory", rel)
 		}
 	}
-	joined := filepath.Join(root, cleaned)
-	contained, err := filepath.Rel(root, joined)
-	if err != nil || contained == "." || contained == parentDir || strings.HasPrefix(contained, parentDir+string(filepath.Separator)) || filepath.IsAbs(contained) {
+	joined, _, err := repo.JoinRelativeFile(root, cleaned)
+	if err != nil {
 		return "", fmt.Errorf("path %q escapes the scan root", rel)
 	}
 	parts := strings.Split(filepath.ToSlash(cleaned), "/")
-	current := root
-	for i, component := range parts {
+	for _, component := range parts {
 		if strings.EqualFold(component, gitDirName) {
 			return "", fmt.Errorf("path %q touches the git directory", rel)
 		}
-		current = filepath.Join(current, filepath.FromSlash(component))
-		if i == len(parts)-1 {
-			continue
-		}
-		info, statErr := os.Lstat(current)
-		if statErr == nil && info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("path %q traverses symlinked directory %q", rel, component)
-		}
-		if statErr != nil && !os.IsNotExist(statErr) {
-			return "", fmt.Errorf("inspect path %q: %w", rel, statErr)
-		}
 	}
-	return current, nil
+	if err := repo.RejectSymlinks(root, cleaned, false); err != nil {
+		return "", err
+	}
+	return joined, nil
 }

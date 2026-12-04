@@ -22,7 +22,11 @@ func TestMissingRefreshPreservesSourceRoot(t *testing.T) {
 		}
 	}
 	output := filepath.Join(t.TempDir(), "user-config", "refresh.yaml")
-	result, err := refreshSpecAt(t.Context(), root, output, scan.Config{MaxPhases: 8, MaxStages: 8}, time.Hour)
+	scanned, err := scan.Scan(t.Context(), root, scan.Config{MaxPhases: 8, MaxStages: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := refreshSpecAt(root, output, scanned, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

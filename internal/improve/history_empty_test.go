@@ -11,6 +11,9 @@ func TestHistoryEmptyJSONLRemainsAuthoritativeOverSQLite(t *testing.T) {
 	if err := history.Append(Record{RunType: RunTypeRefactor, RepoPath: "/repos/demo", Outcome: string(OutcomeSuccess)}); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(historyDBPath(history.Path()), []byte("stale sqlite"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(history.Path(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -20,8 +23,5 @@ func TestHistoryEmptyJSONLRemainsAuthoritativeOverSQLite(t *testing.T) {
 	}
 	if len(records) != 0 {
 		t.Fatalf("records = %d, want empty authoritative JSONL", len(records))
-	}
-	if stale, err := history.loadSQLite(); err != nil || len(stale) != 0 {
-		t.Fatalf("sqlite mirror = %d, %v", len(stale), err)
 	}
 }

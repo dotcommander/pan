@@ -164,6 +164,8 @@ type Snapshot struct {
 	UnresolvedReferences []UnresolvedReference `json:"unresolved_references,omitempty"`
 	UnresolvedCount      int                   `json:"unresolved_count,omitempty"`
 	UnresolvedTruncation *Truncation           `json:"unresolved_truncation,omitempty"`
+	Directories          []string              `json:"-"`
+	GoSyntax             *GoSyntax             `json:"-"`
 	Captured             map[string][]byte     `json:"-"`
 	CapturedStamps       map[string]FileStamp  `json:"-"`
 }

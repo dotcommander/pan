@@ -3,6 +3,8 @@ package gitoutgoing
 import (
 	"context"
 	"os/exec"
+
+	"github.com/dotcommander/pan/internal/gitexec"
 )
 
 type commandFactoryKey struct{}
@@ -12,5 +14,5 @@ func commandFor(ctx context.Context, args ...string) *exec.Cmd {
 	if factory, ok := ctx.Value(commandFactoryKey{}).(func(...string) *exec.Cmd); ok {
 		return factory(args...)
 	}
-	return exec.Command("git", args...)
+	return gitexec.Command("", args...)
 }

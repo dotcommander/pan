@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 
 	"github.com/alecthomas/kong"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/codemap"
 	"github.com/dotcommander/pan/internal/codemap/htmlmap"
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
 	"github.com/dotcommander/pan/internal/render"
 )
 

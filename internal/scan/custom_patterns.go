@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -171,7 +170,7 @@ func applyCustomPatterns(ctx context.Context, snap analyze.Snapshot, terms []pre
 			index = len(report.Files) - 1
 			byPath[file.Path] = index
 		}
-		if err := addCustomRisk(ctx, snap.Root, file.Path, customRiskRules{terms, patterns}, &report.Files[index]); err != nil {
+		if err := addCustomRisk(ctx, snap, file.Path, customRiskRules{terms, patterns}, &report.Files[index]); err != nil {
 			return err
 		}
 	}
@@ -223,11 +222,11 @@ func selectorApplies(rel string, include, exclude []string) bool {
 	return !pathmatch.MatchAny(exclude, rel)
 }
 
-func addCustomRisk(ctx context.Context, root, rel string, rules customRiskRules, risk *FileRisk) error {
-	return addCustomRiskWithLines(ctx, root, rel, rules, risk, nil)
+func addCustomRisk(ctx context.Context, snap analyze.Snapshot, rel string, rules customRiskRules, risk *FileRisk) error {
+	return addCustomRiskWithLines(ctx, snap, rel, rules, risk, nil)
 }
 
-func addCustomRiskWithLines(ctx context.Context, root, rel string, rules customRiskRules, risk *FileRisk, source *sourceLineView) error {
+func addCustomRiskWithLines(ctx context.Context, snap analyze.Snapshot, rel string, rules customRiskRules, risk *FileRisk, source *sourceLineView) error {
 	// Preserve the historical custom-catalog reason ordering for callers that
 	// display the built-in marker once per source occurrence; structured
 	// score_components remain deduplicated by the built-in scorer.
@@ -250,7 +249,7 @@ func addCustomRiskWithLines(ctx context.Context, root, rel string, rules customR
 		return nil
 	}
 	if source == nil {
-		lines, truncated, err := readLines(ctx, filepath.Join(root, filepathFromSlash(rel)))
+		lines, truncated, err := readSourceLines(ctx, snap, rel)
 		if err != nil {
 			return fmt.Errorf("read custom pattern source %s: %w", rel, err)
 		}

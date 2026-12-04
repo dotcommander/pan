@@ -1,12 +1,13 @@
 package ranking
 
 import (
-	"fmt"
+	"context"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/refevidence"
 )
 
 const (
@@ -17,12 +18,17 @@ const (
 // ApplySymbolReferenceBonus adds bounded lexical cross-file references for
 // exported non-Go names. The contribution remains separately explainable.
 func ApplySymbolReferenceBonus(snap analyze.Snapshot, ranked []RankedFile) error {
+	return ApplySymbolReferenceBonusContext(context.Background(), snap, ranked)
+}
+
+// ApplySymbolReferenceBonusContext propagates cancellation through indexing.
+func ApplySymbolReferenceBonusContext(ctx context.Context, snap analyze.Snapshot, ranked []RankedFile) error {
 	byName := referenceTargets(ranked)
 	if len(byName) == 0 {
 		return nil
 	}
 	removeCommonTargets(byName, len(ranked))
-	refs, err := findReferences(snap, ranked, byName)
+	refs, err := findReferences(ctx, snap, ranked, byName)
 	if err != nil {
 		return err
 	}
@@ -60,14 +66,19 @@ func removeCommonTargets(byName map[string][]referenceTarget, files int) {
 	}
 }
 
-func findReferences(snap analyze.Snapshot, ranked []RankedFile, byName map[string][]referenceTarget) (map[string]map[string]struct{}, error) {
+func findReferences(ctx context.Context, snap analyze.Snapshot, ranked []RankedFile, byName map[string][]referenceTarget) (map[string]map[string]struct{}, error) {
+	files := make([]analyze.File, 0, len(ranked))
+	for _, file := range ranked {
+		files = append(files, analyze.File{Path: file.Path, Language: file.Language})
+	}
+	snap.Files = files
+	evidence, err := refevidence.New(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
 	refs := make(map[string]map[string]struct{})
 	for _, file := range ranked {
-		data, ok := snap.Source(file.Path)
-		if !ok {
-			return nil, fmt.Errorf("captured source unavailable for reference scoring: %s", file.Path)
-		}
-		words := identifierSet(data)
+		words := evidence.UnicodeWords(file.Path)
 		for word := range words {
 			for _, target := range byName[word] {
 				if target.path == file.Path {
@@ -178,24 +189,4 @@ func referenceNameOK(name string) bool {
 		}
 	}
 	return true
-}
-
-func identifierSet(data []byte) map[string]struct{} {
-	words := make(map[string]struct{})
-	var word strings.Builder
-	flush := func() {
-		if word.Len() != 0 {
-			words[word.String()] = struct{}{}
-			word.Reset()
-		}
-	}
-	for _, r := range string(data) {
-		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
-			word.WriteRune(r)
-		} else {
-			flush()
-		}
-	}
-	flush()
-	return words
 }

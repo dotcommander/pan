@@ -6,15 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-)
 
-// cmdGit is the constant git binary name; every argument arrives through
-// cmd.Args so git always runs as one direct argv process, never through a
-// shell.
-const cmdGit = "git"
+	"github.com/dotcommander/pan/internal/gitexec"
+	"github.com/dotcommander/pan/internal/ownedprocess"
+)
 
 // dstDirPerm is the permission literal for destination directories pan
 // creates; source-tree permissions are copied verbatim.
@@ -99,10 +96,12 @@ func isNoCommits(err error) bool {
 
 // gitOutput runs one git plumbing command in dir with bounded output.
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, cmdGit)
-	cmd.Dir = dir
-	cmd.Args = append(cmd.Args, args...)
-	result, err := captureImproveCommand(ctx, cmd)
+	cmd := gitexec.Command(dir, args...)
+	limits := improveOutputLimits(ctx)
+	result, err := gitexec.Run(ctx, cmd, limits)
+	if errors.Is(err, ownedprocess.ErrOutputLimit) {
+		err = fmt.Errorf("increase improve.max_stdout_bytes (currently %d bytes): %w", limits.StdoutBytes, err)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

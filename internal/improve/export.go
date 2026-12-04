@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 // RefactorObservationSchema stamps every exported observation record.

@@ -3,7 +3,6 @@ package scan
 import (
 	"context"
 	"fmt"
-	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -76,7 +75,7 @@ func Surface(ctx context.Context, snap analyze.Snapshot, top int) (SurfaceReport
 		if file.Language == analyze.LanguageUnknown || isTestPath(file.Path) {
 			continue
 		}
-		lines, truncated, err := readLines(ctx, path.Join(snap.Root, filepathFromSlash(file.Path)))
+		lines, truncated, err := readSourceLines(ctx, snap, file.Path)
 		if err != nil {
 			return SurfaceReport{}, fmt.Errorf("scan surface source %s: %w", file.Path, err)
 		}

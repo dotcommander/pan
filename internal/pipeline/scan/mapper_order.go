@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/pipeline/spec"
+
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // Disambiguated phase names derived from directory semantics.
@@ -20,12 +22,12 @@ const (
 // orderByCallChain reorders chip stages within each phase to follow the
 // intra-phase call graph: callers before callees. Falls back to the existing
 // importance-based order for functions not connected in the call graph.
-func orderByCallChain(root string, phases []spec.Phase) []spec.Phase {
+func orderByCallChain(root string, phases []spec.Phase, view *ranking.GoSource) []spec.Phase {
 	out := make([]spec.Phase, len(phases))
 	copy(out, phases)
 
 	for pi, phase := range out {
-		files, _ := parseGoFiles(root, phase.Files)
+		files, _ := parseGoFiles(root, phase.Files, view)
 		if len(files) == 0 {
 			continue
 		}

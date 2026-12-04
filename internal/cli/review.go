@@ -12,6 +12,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/eval"
 	"github.com/dotcommander/pan/internal/review"
 )
@@ -189,16 +190,7 @@ func (c ReviewReportCmd) reportBody(root string, report review.Report) ([]byte, 
 
 // writeFileBody writes one report body to path with conservative permissions.
 func writeFileBody(path string, body []byte) error {
-	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return fmt.Errorf("create output directory: %w", err)
-		}
-	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		return fmt.Errorf("write report body: %w", err)
-	}
-	return nil
+	return atomicfile.Write(path, body, 0o600)
 }
 
 // ReviewEvalCmd is `pan review eval`: evaluate explicit local outcome

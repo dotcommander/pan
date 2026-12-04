@@ -2,6 +2,7 @@ package improve
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -12,64 +13,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/analyze"
 )
 
 const parentDir = ".."
-
-// ProposeDeadCode builds the deterministic deletion proposal for root:
-// every unexported top-level declaration with zero lexical references
-// module-wide (tests included) is removed by AST surgery and reformatting.
-// An empty Changes set means no dead code was found — the caller records
-// the proposal outcome. Proposals are whole-file replacements; the
-// proposer never emits deletions or test-file edits.
-func ProposeDeadCode(root string, exclude []string) (*Proposal, error) {
-	dead, err := DetectDeadSymbols(root, exclude)
-	if err != nil {
-		return nil, err
-	}
-	if len(dead) == 0 {
-		return noDeadCodeProposal(root, exclude)
-	}
-	files, byFile := groupDeadSymbolsByFile(dead)
-	changes, removed, err := removeDeadSymbols(root, files, byFile)
-	if err != nil {
-		return nil, err
-	}
-	return &Proposal{
-		Rationale:  fmt.Sprintf("remove %d unexported declaration(s) with zero module-wide references (deterministic lexical evidence)", len(removed)),
-		Changes:    changes,
-		Candidates: removed,
-		Source:     ProposalSource,
-	}, nil
-}
-
-// noDeadCodeProposal reports the empty result when detection finds no dead
-// symbols, listing the checked files under deterministic bounds.
-func noDeadCodeProposal(root string, exclude []string) (*Proposal, error) {
-	files, listErr := listGoFiles(root, exclude)
-	if listErr != nil {
-		return nil, listErr
-	}
-	checked := make([]string, 0, min(len(files), 50))
-	for _, file := range files {
-		checked = append(checked, relSlash(root, file))
-		if len(checked) == 50 {
-			break
-		}
-	}
-	limitations := []string{"lexical references only; semantic and runtime reachability not checked"}
-	if len(files) > len(checked) {
-		limitations = append(limitations, fmt.Sprintf("checked list truncated: %d of %d Go files shown", len(checked), len(files)))
-	}
-	return &Proposal{
-		Rationale:   "no unexported declarations with zero references found; nothing to remove",
-		Changes:     []FileChange{},
-		Disposition: string(OutcomeNoCandidate),
-		Checked:     checked,
-		Limitations: limitations,
-		Source:      ProposalSource,
-	}, nil
-}
 
 // groupDeadSymbolsByFile clusters dead symbols per file, returning the files
 // in declaration order followed by deterministic (sorted) order.
@@ -88,13 +36,16 @@ func groupDeadSymbolsByFile(dead []DeadSymbol) ([]string, map[string][]DeadSymbo
 
 // removeDeadSymbols applies removal surgery to every affected file and
 // returns the resulting whole-file changes plus the symbols actually removed.
-func removeDeadSymbols(root string, files []string, byFile map[string][]DeadSymbol) ([]FileChange, []DeadSymbol, error) {
+func removeDeadSymbols(ctx context.Context, snapshot analyze.Snapshot, files []string, byFile map[string][]DeadSymbol) ([]FileChange, []DeadSymbol, error) {
 	var changes []FileChange
 	var removed []DeadSymbol
 	for _, rel := range files {
-		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", rel, err)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		src, ok := snapshot.Source(rel)
+		if !ok {
+			return nil, nil, fmt.Errorf("captured proposal source %s unavailable", rel)
 		}
 		names := make(map[string]bool, len(byFile[rel]))
 		for _, symbol := range byFile[rel] {
@@ -283,58 +234,6 @@ func validateChange(rootAbs string, change FileChange) error {
 	if strings.TrimSpace(change.NewContents) == "" {
 		if _, err := os.Stat(full); err != nil {
 			return fmt.Errorf("delete target %q does not exist", change.FilePath)
-		}
-	}
-	return nil
-}
-
-// SafeProposalPath resolves a proposal path inside root and rejects absolute,
-// escaping, and symlink-traversing paths. ApplyProposal uses it too because
-// prep proposals may intentionally write test files that ValidateProposal
-// correctly forbids for refactors.
-func SafeProposalPath(root, filePath string) (string, error) {
-	if strings.TrimSpace(filePath) == "" {
-		return "", errors.New("empty file path in proposal")
-	}
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return "", fmt.Errorf("resolve root: %w", err)
-	}
-	if filepath.IsAbs(filePath) {
-		return "", fmt.Errorf("absolute path %q not allowed", filePath)
-	}
-	full := filepath.Join(rootAbs, filepath.Clean(filepath.FromSlash(filePath)))
-	rel, err := filepath.Rel(rootAbs, full)
-	if err != nil || rel == "." || rel == parentDir || strings.HasPrefix(rel, parentDir+string(filepath.Separator)) {
-		return "", fmt.Errorf("path %q escapes repo root", filePath)
-	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if part == gitDirName {
-			return "", fmt.Errorf("path %q enters .git", filePath)
-		}
-	}
-	if err := rejectProposalSymlinks(rootAbs, rel, filePath); err != nil {
-		return "", err
-	}
-	return full, nil
-}
-
-func rejectProposalSymlinks(root, rel, original string) error {
-	current := root
-	for _, part := range strings.Split(filepath.Clean(rel), string(filepath.Separator)) {
-		if part == "." || part == "" {
-			continue
-		}
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("inspect proposal path %q: %w", original, err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("path %q traverses symlink %q", original, current)
 		}
 	}
 	return nil

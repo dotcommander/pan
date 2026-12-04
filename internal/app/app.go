@@ -145,7 +145,7 @@ func (s Service) Calls(ctx context.Context, root, selector string, depth int) (a
 	if selector == "" {
 		return snap, nil, errors.New("symbol selector is required")
 	}
-	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{}), selector)
+	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{}), selector)
 	if err != nil {
 		return snap, nil, err
 	}
@@ -354,7 +354,10 @@ func (s Service) collectReviewReport(ctx context.Context, root string, options R
 		return reviewReportInputs{}, err
 	}
 	if reviewModelConfigured(options.Model) {
-		options.Model.ContentHashes = review.CapturedContentHashes(snap)
+		options.Model.ContentHashes, err = review.CapturedContentHashes(snap)
+		if err != nil {
+			return reviewReportInputs{}, err
+		}
 	}
 	patterns, err := loadReviewPatterns(options.Patterns)
 	if err != nil {
@@ -366,7 +369,11 @@ func (s Service) collectReviewReport(ctx context.Context, root string, options R
 	}
 	hygiene := scan.Hygiene(ctx, snap.Root, snap)
 	changes := scan.Changes(ctx, snap.Root, options.Days, 0, time.Time{})
-	report := review.Compose(review.Packets{Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: review.ReportPaths(snap.Root, snap.Files)}, 0)
+	paths, err := review.ReportPaths(snap)
+	if err != nil {
+		return reviewReportInputs{}, err
+	}
+	report := review.Compose(review.Packets{Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: paths}, 0)
 	return reviewReportInputs{snapshot: snap, report: report, options: options}, nil
 }
 
@@ -404,7 +411,7 @@ func (s Service) Doctor(ctx context.Context, root string) (analyze.Snapshot, sca
 }
 
 func scoreEffects(report *scan.EffectsReport, snap analyze.Snapshot) {
-	ranked := ranking.Rank(snap, repo.ModulePath(snap.Root), ranking.Options{})
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
 	scores := make(map[string]int, len(ranked))
 	for _, file := range ranked {
 		scores[file.Path] = file.Score

@@ -8,14 +8,14 @@ import (
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 	"github.com/stretchr/testify/require"
 
-	"github.com/dotcommander/pan/internal/pipeline/symbols"
+	"github.com/dotcommander/pan/internal/ranking"
 )
 
 // makeRankedFile is a test helper that builds a RankedFile with the given
 // relative path, import path, and import list.
-func makeRankedFile(relPath, importPath string, imports []string) symbols.RankedFile {
-	return symbols.RankedFile{
-		FileSymbols: &symbols.FileSymbols{
+func makeRankedFile(relPath, importPath string, imports []string) ranking.GoRankedFile {
+	return ranking.GoRankedFile{
+		GoFileSymbols: &ranking.GoFileSymbols{
 			Path:       "/root/" + relPath,
 			Language:   literalGo,
 			ImportPath: importPath,
@@ -27,7 +27,7 @@ func makeRankedFile(relPath, importPath string, imports []string) symbols.Ranked
 func TestBuildImportGraph(t *testing.T) {
 	t.Parallel()
 
-	ranked := []symbols.RankedFile{
+	ranked := []ranking.GoRankedFile{
 		makeRankedFile("cmd/app/main.go", "example.com/app/cmd/app", []string{
 			"example.com/app/internal/commands",
 		}),
@@ -123,7 +123,7 @@ func TestBuildDispatcherSpecRepresentsSharedModelFiles(t *testing.T) {
 	t.Parallel()
 
 	root := "/root"
-	ranked := []symbols.RankedFile{
+	ranked := []ranking.GoRankedFile{
 		makeFile(root, "cmd/app/main.go", 0,
 			sym("main", "function", false),
 		),
@@ -193,7 +193,7 @@ func TestBuildDispatcherSpecRepresentsSharedModelFiles(t *testing.T) {
 		},
 	}
 
-	got, err := buildDispatcherSpec(root, "App", ranked, Config{MaxPhases: 9, MaxStages: 7}, info)
+	got, err := buildDispatcherSpec(root, "App", ranked, Config{MaxPhases: 9, MaxStages: 7}, info, testSource(t, root))
 	require.NoError(t, err)
 
 	phaseByName := make(map[string]spec.Phase)
@@ -232,7 +232,8 @@ func TestSortedCommandNames_Deterministic(t *testing.T) {
 func TestReadModulePath_Missing(t *testing.T) {
 	t.Parallel()
 	// Non-existent directory — should return false, no panic.
-	_, ok := readModulePath(t.TempDir() + "/nonexistent")
+	root := t.TempDir()
+	_, ok := readModulePath(filepath.Join(root, "nonexistent"), testSource(t, root))
 	require.False(t, ok)
 }
 
@@ -266,7 +267,7 @@ func TestNewCmdPattern_MatchesParameterisedConstructors(t *testing.T) {
 func TestFindStdlibFlagCommandFiles(t *testing.T) {
 	root := writeStdlibDispatcherFixture(t)
 
-	commandFiles, localFiles := findStdlibFlagCommandFiles(root)
+	commandFiles, localFiles := findStdlibFlagCommandFiles(root, testSource(t, root))
 	require.Equal(t, map[string]string{
 		"alpha": "main.go",
 		"beta":  "main.go",
@@ -284,12 +285,12 @@ func TestFindStdlibFlagCommandFiles(t *testing.T) {
 	}, localFiles["beta"])
 	require.NotContains(t, commandFiles, "legacy", "canonicalization aliases are not command lanes")
 	require.NotContains(t, localFiles["alpha"], "unrelated.go", "function-valued parameters must not resolve to package functions")
-	commands, found := CommandsReachingFunction(root, "alphaDetail")
+	commands, found := CommandsReachingFunction(root, "alphaDetail", testSource(t, root))
 	require.True(t, found)
 	require.Equal(t, []string{"alpha"}, commands)
-	_, found = CommandsReachingFunction(root, "unrelatedDetail")
+	_, found = CommandsReachingFunction(root, "unrelatedDetail", testSource(t, root))
 	require.False(t, found)
-	_, found = CommandsReachingFunction(root, "Name")
+	_, found = CommandsReachingFunction(root, "Name", testSource(t, root))
 	require.False(t, found, "unresolved call names are not local functions")
 }
 

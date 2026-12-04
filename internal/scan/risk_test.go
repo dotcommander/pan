@@ -101,6 +101,7 @@ func TestRiskExcludesTestAndGeneratedFiles(t *testing.T) {
 		analyze.File{Path: "gen/code.go", Language: analyze.LanguageGo, Generated: true},
 	)
 	snap.Root = dir
+	snap = captureFixture(snap)
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +117,7 @@ func TestRiskAddsOnlyGenericContentSignalsForParsedNonGoFiles(t *testing.T) {
 	writeTree(t, dir, map[string]string{"service.py": "# TODO: bound this\nhttp.ListenAndServe(\":8080\", nil)\n"})
 	snap := analyzeFiles(analyze.File{Path: "service.py", Language: "python"})
 	snap.Root = dir
+	snap = captureFixture(snap)
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +136,7 @@ func TestRiskAddsComplexExportedSignatureEvidence(t *testing.T) {
 	writeTree(t, dir, map[string]string{"api.go": "package api\n"})
 	snap := analyzeFiles(analyze.File{Path: "api.go", Language: analyze.LanguageGo})
 	snap.Root = dir
+	snap = captureFixture(snap)
 	snap.Symbols = []analyze.Symbol{{Name: "Serve", Exported: true, Signature: "(" + strings.Repeat("string, ", 12) + ") error", Location: analyze.Location{Path: "api.go"}}}
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil {
@@ -158,6 +161,7 @@ func TestRiskProductionDefaultAndAdditiveClasses(t *testing.T) {
 		analyze.File{Path: "receipts/result.json", Language: "json"},
 	)
 	snap.Root = dir
+	snap = captureFixture(snap)
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -183,6 +187,7 @@ func TestRiskScoreComponentsCarryLocations(t *testing.T) {
 	writeTree(t, dir, map[string]string{"service.go": "package service\n// TODO one\n// TODO two\n"})
 	snap := analyzeFiles(analyze.File{Path: "service.go", Language: analyze.LanguageGo})
 	snap.Root = dir
+	snap = captureFixture(snap)
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil || len(report.Files) != 1 {
 		t.Fatalf("report = %#v, err=%v", report, err)
@@ -279,6 +284,7 @@ func TestRiskSourceEvidenceCapsMatchesAndText(t *testing.T) {
 	writeTree(t, dir, map[string]string{"service.go": long + "\n// TODO two\n// TODO three\n// TODO four\n"})
 	snap := analyzeFiles(analyze.File{Path: "service.go", Language: analyze.LanguageGo})
 	snap.Root = dir
+	snap = captureFixture(snap)
 	report, err := Risk(t.Context(), snap, 0)
 	if err != nil || len(report.Files) != 1 {
 		t.Fatalf("report = %#v, err=%v", report, err)
