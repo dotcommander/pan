@@ -30,13 +30,13 @@
       "name": "default-text",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map"
       ],
       "pan_output": "repository map · enriched (1 files, 3 symbols, ~7 tokens, budget 2048)\n\nmain.go [entry, untested]\n\n",
       "source_args": [
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "source_output": "## Repository Map · enriched (1 files, 1 symbols, ~11 tokens)\nselection: 1 files, 1 symbols\n\n### Flow\nentry: main.go\n\nmain.go [entry]\n\n"
     }

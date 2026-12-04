@@ -1,52 +1,71 @@
 # Pan
 
-Pan helps developers and coding agents find the code to read before making a change. Describe a task to find relevant files, or name a Go function to see its callers and the tests that exercise it.
+Pan helps developers and coding agents find the code to read before a change. Describe a task to find related files. For a Go function, Pan can also show which functions call it and which tests use it.
 
-## Install
+## Install Pan
+
+To install Pan with Homebrew, run this command.
 
 ```sh
 brew install dotcommander/tap/pan
 ```
 
-To build from a Pan checkout, run `just build` with Go 1.26 or newer and a C toolchain. Use `./pan` in place of `pan` in the examples below.
+To build Pan from source, use Go 1.26 or later and a C toolchain. Run `just build` in the Pan repository. Use `./pan` in the examples if you build Pan from source.
 
-**Upgrading from SQLite-only improve history?** Starting with Pan v0.13.0, the runtime reads JSONL only. Use the [standalone history importer](tools/history-import/README.md) before running improve commands against a legacy SQLite ledger. An existing JSONL ledger needs no migration.
+## Find the files for a task
 
-## Try it in your repository
+Replace the example question with your question. Run the command in your repository.
 
 ```sh
 pan context brief "how is configuration loaded?"
 ```
 
-Replace the question with your own task. Start with the files Pan selects. If you already know which Go function you plan to change, give Pan its name and your intent. Replace `LoadConfig` with a function from your checkout.
+Read the files that Pan lists. By default, Pan starts at the root of the Git repository. To select a different directory, use `--repo PATH`.
+
+## Trace a Go function
+
+Replace `LoadConfig` with the name of your function. Use `--intent` to describe the change you plan to make.
 
 ```sh
 pan review trace LoadConfig --intent "change how missing config files are handled"
 ```
 
-The trace points to a caller and a relevant test when Pan can find them. Open the cited lines. When the trace shows a test command, run it from the directory marked `From`. [Try a worked example in Pan’s own source](docs/inspect-a-repository.md#trace-a-function-before-editing).
+If Pan finds a caller or a test, it shows the file and line. Read each line that Pan lists. If Pan suggests a test command, run it from the directory in the `From` field.
 
-## Other useful commands
+[See an example from the Pan source code](docs/inspect-a-repository.md#trace-a-function-before-editing).
 
-| What do you want to know? | Command |
+## Other commands
+
+| Task | Command |
 | --- | --- |
-| How many files did Pan see, and in which languages? | `pan scan overview` |
-| Where are the architectural boundaries? | `pan scan structure` |
-| Can I browse a map of the code offline? | `pan context map --map-format html --output map.html` |
-| Which frontend requests might a backend route change affect? | `pan review http --base HEAD --client ../frontend` |
-| How can my agent query Pan? | `pan agent schema` |
+| Count files by language. | `pan scan overview` |
+| Find where the code starts and how its parts connect. | `pan scan structure` |
+| Save a code map that you can open offline. | `pan context map --map-format html --output map.html` |
+| Find frontend requests that a change to a backend route could affect. | `pan review http --base HEAD --client ../frontend` |
+| List the operations that a coding agent can request. | `pan agent schema` |
 
-Inside a Git checkout, Pan uses the repository root by default. Use `--repo PATH` to choose a different directory, or `--format json` for structured output. If a result seems to be missing, check what Pan inspected.
+## Check a missing result
+
+An incomplete scan can miss a file, a caller, or a test. Use `--format json` to get the scan results in JSON.
 
 ```sh
 pan --format json scan overview
 ```
 
-In the `analysis` object, `limits` lists bounds the scan hit and `skipped` lists paths it left out. Check these before concluding a caller, file, or test is absent.
+Check these fields before you decide that a file, a caller, or a test is missing.
+
+- `analysis.limits` lists the limits that Pan reached during the scan.
+- `analysis.skipped` lists the paths that Pan skipped.
+
+## Import history from SQLite
+
+Starting with version 0.13.0, Pan reads history for `pan improve` only from JSONL files. If your history is in SQLite, run the importer before you use `pan improve`. If your history is already in JSONL, you can use it directly.
+
+[Follow the instructions for the history importer](tools/history-import/README.md).
 
 ## Guides
 
-- [Inspect a repository](docs/inspect-a-repository.md) for call tracing, change review, and working with incomplete results.
-- [Connect a coding agent](docs/agent-protocols.md) for a first request over standard input and output.
-- [Configuration and guardrails](docs/configuration-and-guardrails.md) for capture exclusions, cleanup previews, backups, and provider access.
-- [All documentation](docs/index.md) for report imports, benchmarks, and JSON formats.
+- For function calls, changes, and incomplete results, see [Inspect a repository](docs/inspect-a-repository.md)
+- For requests through standard input and replies through standard output, see [Connect a coding agent](docs/agent-protocols.md)
+- For file exclusions, cleanup previews, backups, and provider access, see [Configuration and guardrails](docs/configuration-and-guardrails.md)
+- For report imports, benchmarks, and JSON formats, see [All documentation](docs/index.md)

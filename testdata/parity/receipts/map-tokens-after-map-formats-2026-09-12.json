@@ -28,11 +28,11 @@
     {
       "name": "tokens-default",
       "source_args": [
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map"
       ],
@@ -44,11 +44,11 @@
       "name": "tokens-positive",
       "source_args": [
         "--tokens=64",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=64"
@@ -61,11 +61,11 @@
       "name": "tokens-zero",
       "source_args": [
         "--tokens=0",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=0"
@@ -80,11 +80,11 @@
       "name": "tokens-negative",
       "source_args": [
         "--tokens=-1",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=-1"

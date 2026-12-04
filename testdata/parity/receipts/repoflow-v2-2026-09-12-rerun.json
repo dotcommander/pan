@@ -696,8 +696,8 @@
       ],
       "source_exit_code": 0,
       "pan_exit_code": 0,
-      "source_output": "wrote /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/http.yaml\nnote: wrote spec outside repo; embedded root /Users/vampire/code/go/src/private/pan/testdata/http-go lets validate/review resolve source refs, or pass --repo to override\n",
-      "pan_output": "pan pan/v1\ncommand: flow scan\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"output\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/http.yaml\",\n  \"outside_repository\": true,\n  \"root\": \"/Users/vampire/code/go/src/private/pan/testdata/http-go\",\n  \"updated\": false\n}\n",
+      "source_output": "wrote /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/http.yaml\nnote: wrote spec outside repo; embedded root <repo>/testdata/http-go lets validate/review resolve source refs, or pass --repo to override\n",
+      "pan_output": "pan pan/v1\ncommand: flow scan\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"output\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/http.yaml\",\n  \"outside_repository\": true,\n  \"root\": \"<repo>/testdata/http-go\",\n  \"updated\": false\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -719,8 +719,8 @@
       ],
       "source_exit_code": 0,
       "pan_exit_code": 0,
-      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
-      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
       "assertion": "paired-success"
     },
     {
@@ -746,8 +746,8 @@
       ],
       "source_exit_code": 0,
       "pan_exit_code": 0,
-      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
-      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
       "assertion": "paired-success"
     },
     {
@@ -773,8 +773,8 @@
       ],
       "source_exit_code": 0,
       "pan_exit_code": 0,
-      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
-      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: /Users/vampire/code/go/src/private/pan/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "source_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
+      "pan_output": "title: Http-go\nbreadcrumb: main.go\nroot: <repo>/testdata/http-go\nphases:\n    - name: http-go\n      stages:\n        - label: main\n          source_file: main.go\n          source_line: 5\n      sources:\n        - HTTP\n      files:\n        - main.go\nstores: []\ncoverage:\n    represented: 1\n    total: 1\n",
       "assertion": "paired-success"
     },
     {
@@ -789,7 +789,7 @@
       "source_exit_code": 0,
       "pan_exit_code": 0,
       "source_output": "/private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow\n",
-      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\"\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -806,7 +806,7 @@
       "source_exit_code": 0,
       "pan_exit_code": 0,
       "source_output": "seeded /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data with 3 specs\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/paper.yaml\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/repoflow.yaml\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/vybe.yaml\n",
-      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\",\n  \"written\": [\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/paper.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/repoflow.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/vybe.yaml\"\n  ]\n}\n",
+      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\",\n  \"written\": [\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/paper.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/repoflow.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/vybe.yaml\"\n  ]\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -825,7 +825,7 @@
       "source_exit_code": 0,
       "pan_exit_code": 0,
       "source_output": "seeded /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data with 3 specs\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/paper.yaml\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/repoflow.yaml\n  /private/tmp/pan-repoflow-v2-home.GCxfcU/.config/repoflow/data/vybe.yaml\n",
-      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\",\n  \"written\": [\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/paper.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/repoflow.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/vybe.yaml\"\n  ]\n}\n",
+      "pan_output": "pan pan/v1\ncommand: flow config\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"directory\": \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines\",\n  \"written\": [\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/paper.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/repoflow.yaml\",\n    \"/private/tmp/pan-repoflow-v2-home.GCxfcU/Library/Application Support/pan/pipelines/vybe.yaml\"\n  ]\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -846,7 +846,7 @@
       "source_exit_code": 0,
       "pan_exit_code": 0,
       "source_output": "ok\n",
-      "pan_output": "pan pan/v1\ncommand: flow validate\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"spec\": \"../minimal.yaml\",\n  \"status\": \"valid\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: flow validate\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"spec\": \"../minimal.yaml\",\n  \"status\": \"valid\"\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -866,8 +866,8 @@
       ],
       "source_exit_code": 0,
       "pan_exit_code": 0,
-      "source_output": "# Review: /Users/vampire/code/go/src/private/pan/testdata/http-go\n\n## Critical\n\n(none)\n\n## High\n\n(none)\n\n## Medium\n\n- [coverage-gap] file main.go not referenced by any phase\n\n## Info\n\n(none)\n\n---\n1 finding(s): 0 critical, 0 high, 1 medium, 0 info\n",
-      "pan_output": "pan pan/v1\ncommand: flow review\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"by_severity\": {\n    \"medium\": 1\n  },\n  \"findings\": 1,\n  \"report\": \"# Review: /Users/vampire/code/go/src/private/pan/testdata/http-go\\n\\n## Critical\\n\\n(none)\\n\\n## High\\n\\n(none)\\n\\n## Medium\\n\\n- [coverage-gap] file main.go not referenced by any phase\\n\\n## Info\\n\\n(none)\\n\\n---\\n1 finding(s): 0 critical, 0 high, 1 medium, 0 info\\n\",\n  \"spec\": \"../minimal.yaml\"\n}\n",
+      "source_output": "# Review: <repo>/testdata/http-go\n\n## Critical\n\n(none)\n\n## High\n\n(none)\n\n## Medium\n\n- [coverage-gap] file main.go not referenced by any phase\n\n## Info\n\n(none)\n\n---\n1 finding(s): 0 critical, 0 high, 1 medium, 0 info\n",
+      "pan_output": "pan pan/v1\ncommand: flow review\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"by_severity\": {\n    \"medium\": 1\n  },\n  \"findings\": 1,\n  \"report\": \"# Review: <repo>/testdata/http-go\\n\\n## Critical\\n\\n(none)\\n\\n## High\\n\\n(none)\\n\\n## Medium\\n\\n- [coverage-gap] file main.go not referenced by any phase\\n\\n## Info\\n\\n(none)\\n\\n---\\n1 finding(s): 0 critical, 0 high, 1 medium, 0 info\\n\",\n  \"spec\": \"../minimal.yaml\"\n}\n",
       "assertion": "paired-success"
     },
     {
@@ -970,7 +970,7 @@
       "source_exit_code": 0,
       "pan_exit_code": 0,
       "source_output": "STORYBOARD: Http-go\nENTRYPOINT: main.go\n\nSHARED PRELUDE\n└─ 1. http-go | main.go\n\nCOMMAND LANES\n└─ no command lanes detected\n\nSTORES / STATE\n└─ no stores detected by scan\n\nCOVERAGE\n└─ 1/1 source files represented\n",
-      "pan_output": "pan pan/v1\ncommand: flow storyboard\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: false\n\n{\n  \"project_name\": \"Http-go\",\n  \"entrypoint\": \"main.go\",\n  \"prelude\": [\n    {\n      \"ordinal\": 1,\n      \"name\": \"http-go\",\n      \"files\": [\n        \"main.go\"\n      ],\n      \"stages\": [\n        {\n          \"label\": \"main\",\n          \"source_file\": \"main.go\",\n          \"source_line\": 5,\n          \"code_snippet\": \"func main() {\"\n        }\n      ]\n    }\n  ],\n  \"coverage\": {\n    \"represented\": 1,\n    \"total\": 1\n  },\n  \"command_help\": \"skipped (off)\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: flow storyboard\nrepository: <repo>/testdata/http-go\ncomplete: false\n\n{\n  \"project_name\": \"Http-go\",\n  \"entrypoint\": \"main.go\",\n  \"prelude\": [\n    {\n      \"ordinal\": 1,\n      \"name\": \"http-go\",\n      \"files\": [\n        \"main.go\"\n      ],\n      \"stages\": [\n        {\n          \"label\": \"main\",\n          \"source_file\": \"main.go\",\n          \"source_line\": 5,\n          \"code_snippet\": \"func main() {\"\n        }\n      ]\n    }\n  ],\n  \"coverage\": {\n    \"represented\": 1,\n    \"total\": 1\n  },\n  \"command_help\": \"skipped (off)\"\n}\n",
       "assertion": "paired-success"
     },
     {

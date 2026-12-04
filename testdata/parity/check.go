@@ -36,10 +36,11 @@ type command struct {
 	Flags  []string `json:"flags"`
 }
 type coverage struct {
-	Schema   string            `json:"schema"`
-	Seed     string            `json:"seed"`
-	Status   string            `json:"status"`
-	Commands []coverageCommand `json:"commands"`
+	Schema             string            `json:"schema"`
+	Seed               string            `json:"seed"`
+	HistoricalReceipts map[string]string `json:"historical_receipts,omitempty"`
+	Status             string            `json:"status"`
+	Commands           []coverageCommand `json:"commands"`
 }
 type coverageCommand struct {
 	Source string  `json:"source"`
@@ -129,14 +130,15 @@ func check(root string) error {
 	if covered.Schema != coverageSchema || covered.Seed != "commands.json" || covered.Status == "" {
 		return errors.New("input-coverage.json has an invalid schema")
 	}
-	receiptPaths, active, err := checkCoverage(root, commands.Commands, covered.Commands)
+	receiptPaths, active, err := checkCoverage(root, commands.Commands, covered)
 	if err != nil {
 		return err
 	}
 	var snapshotFiles, probes int
 	var binaries binarySummary
 	for _, path := range receiptPaths {
-		r, err := readJSON[receipt](filepath.Join(root, "testdata/parity", filepath.FromSlash(path)))
+		fullPath := filepath.Join(root, "testdata/parity", filepath.FromSlash(path))
+		r, err := readJSON[receipt](fullPath)
 		if err != nil {
 			return err
 		}
@@ -148,7 +150,12 @@ func check(root string) error {
 				return err
 			}
 		}
-		if err := checkSnapshot(root, r.Snapshot, receiptRoots(r), r.RetiredSourceRoots); err != nil {
+		if digest, archived := covered.HistoricalReceipts[path]; archived {
+			err = checkHistoricalReceipt(root, fullPath, digest, r)
+		} else {
+			err = checkSnapshot(root, r.Snapshot, receiptRoots(r), r.RetiredSourceRoots)
+		}
+		if err != nil {
 			return fmt.Errorf("receipt %q: %w", path, err)
 		}
 		snapshotFiles += len(r.Snapshot)
@@ -158,12 +165,40 @@ func check(root string) error {
 		binaries.absent += current.absent
 		binaries.mismatch += current.mismatch
 	}
-	fmt.Printf("tracking integrity passed: commands=%d inputs=%d receipts=%d snapshot_files=%d probes=%d\n", len(commands.Commands), inputCount(covered.Commands), len(receiptPaths), snapshotFiles, probes)
+	fmt.Printf("tracking integrity passed: commands=%d inputs=%d receipts=%d historical=%d snapshot_files=%d probes=%d\n", len(commands.Commands), inputCount(covered.Commands), len(receiptPaths), len(covered.HistoricalReceipts), snapshotFiles, probes)
 	fmt.Printf("binary hashes informational: present=%d absent=%d mismatch=%d\n", binaries.present, binaries.absent, binaries.mismatch)
 	return nil
 }
 
-func checkCoverage(root string, commands []command, entries []coverageCommand) ([]string, []activeClaim, error) {
+// Historical receipts bind the recorded run by digest. Its declared test fixtures
+// and command inventory still belong to the checkout and must match the capture.
+func checkHistoricalReceipt(root, path, digest string, r receipt) error {
+	if r.Schema != receiptSchemaV2 || len(r.RetiredSourceRoots) == 0 {
+		return errors.New("historical evidence requires a retirement manifest")
+	}
+	actual, err := fileSHA256(path)
+	if err != nil {
+		return err
+	}
+	if actual != digest {
+		return errors.New("historical receipt digest changed")
+	}
+	var fixtures []string
+	for _, name := range r.SnapshotRoots {
+		if strings.HasPrefix(name, "testdata/") {
+			fixtures = append(fixtures, name)
+		}
+	}
+	recorded := make(map[string]string)
+	for name, sum := range r.Snapshot {
+		if strings.HasPrefix(name, "testdata/") {
+			recorded[name] = sum
+		}
+	}
+	return checkSnapshot(root, recorded, fixtures, nil)
+}
+
+func checkCoverage(root string, commands []command, covered coverage) ([]string, []activeClaim, error) {
 	expected := make(map[string]command, len(commands))
 	for _, cmd := range commands {
 		if cmd.Source == "" || cmd.Pan == "" {
@@ -175,10 +210,10 @@ func checkCoverage(root string, commands []command, entries []coverageCommand) (
 		}
 		expected[key] = cmd
 	}
-	seen := make(map[string]bool, len(entries))
+	seen := make(map[string]bool, len(covered.Commands))
 	receipts := map[string]bool{}
 	var active []activeClaim
-	for _, entry := range entries {
+	for _, entry := range covered.Commands {
 		key := commandKey(entry.Source, entry.Pan)
 		if _, ok := expected[key]; !ok {
 			return nil, nil, fmt.Errorf("input coverage has unmapped command %q", key)
@@ -201,7 +236,11 @@ func checkCoverage(root string, commands []command, entries []coverageCommand) (
 			seedInputs[in.Name] = true
 			switch in.Status {
 			case "unverified", "missing_in_pan":
-			case "verified_bounded":
+			case "verified_bounded", "historical_bounded":
+				_, pinned := covered.HistoricalReceipts[in.Evidence]
+				if pinned != (in.Status == "historical_bounded") {
+					return nil, nil, fmt.Errorf("receipt %q historical pin conflicts with input status %q", in.Evidence, in.Status)
+				}
 				r, err := checkEvidence(root, in.Evidence)
 				if err != nil {
 					return nil, nil, fmt.Errorf("input %q for %q: %w", in.Name, key, err)
@@ -231,6 +270,11 @@ func checkCoverage(root string, commands []command, entries []coverageCommand) (
 		}
 		sort.Strings(missing)
 		return nil, nil, fmt.Errorf("input coverage is missing commands: %s", strings.Join(missing, ", "))
+	}
+	for path := range covered.HistoricalReceipts {
+		if !receipts[path] {
+			return nil, nil, fmt.Errorf("historical receipt %q has no coverage entry", path)
+		}
 	}
 	paths := make([]string, 0, len(receipts))
 	for path := range receipts {

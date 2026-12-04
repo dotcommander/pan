@@ -30,7 +30,7 @@
       "name": "format-enriched",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=enriched"
@@ -38,7 +38,7 @@
       "pan_output": "repository map · enriched (2 files, 3 symbols, ~23 tokens, budget 2048)\n\ncmd/demo/main.go [entry, untested]\n\ninternal/service/service.go [untested]\n  func Run()\n\n",
       "source_args": [
         "--format=enriched",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "## Repository Map · enriched (2 files, 2 symbols, ~44 tokens)\nselection: 2 files, 2 symbols\n\n### Flow\nentry: cmd/demo/main.go\n\n### Dependencies\ncmd/demo → internal/service\n\ncmd/demo/main.go [entry, imports: 1]\n\ninternal/service/service.go [untested]\n  func Run() :3\n\n"
     },
@@ -47,7 +47,7 @@
       "name": "format-compact",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=compact"
@@ -55,7 +55,7 @@
       "pan_output": "repository map · compact (2 files, 3 symbols, ~22 tokens, budget 2048)\n\ncmd/demo/main.go [entry, untested]\n\ninternal/service/service.go [untested]\n  func Run\n\n",
       "source_args": [
         "--format=compact",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "## Repository Map · compact (2 files, 2 symbols, ~44 tokens)\nselection: 2 files, 2 symbols\n\n### Flow\nentry: cmd/demo/main.go\n\n### Dependencies\ncmd/demo → internal/service\n\ncmd/demo/main.go [entry, imports: 1]\n\ninternal/service/service.go [untested]\n  funcs: Run\n\n"
     },
@@ -64,7 +64,7 @@
       "name": "format-verbose",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=verbose"
@@ -72,7 +72,7 @@
       "pan_output": "repository map · verbose (2 files, 3 symbols, ~28 tokens, budget 2048)\n\ncmd/demo/main.go [entry, untested]\n  func: main\n\ninternal/service/service.go [untested]\n  func: Run, helper\n\n",
       "source_args": [
         "--format=verbose",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "## Repository Map · verbose (2 files, 2 symbols, ~49 tokens)\nselection: 2 files, 2 symbols\n\n### Flow\nentry: cmd/demo/main.go\n\n### Dependencies\ncmd/demo → internal/service\n\ncmd/demo/main.go [entry, imports: 1]\n  funcs: main :5\n\ninternal/service/service.go [untested]\n  funcs: Run :3\n\n"
     },
@@ -81,7 +81,7 @@
       "name": "format-detail",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=detail"
@@ -89,7 +89,7 @@
       "pan_output": "repository map · detail (2 files, 3 symbols, ~30 tokens, budget 2048)\n\ncmd/demo/main.go [entry, untested]\n  func main()\n\ninternal/service/service.go [untested]\n  func Run()\n  func helper()\n\n",
       "source_args": [
         "--format=detail",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "## Repository Map · detail (2 files, 2 symbols, ~51 tokens)\nselection: 2 files, 2 symbols\n\n### Flow\nentry: cmd/demo/main.go\n\n### Dependencies\ncmd/demo → internal/service\n\ncmd/demo/main.go [entry, imports: 1]\n  funcs:\n    main :5\n\ninternal/service/service.go [untested]\n  funcs:\n    Run() :3\n\n"
     },
@@ -98,7 +98,7 @@
       "name": "format-lines",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=lines"
@@ -106,7 +106,7 @@
       "pan_output": "repository map · lines (2 files, 3 symbols, ~23 tokens, budget 2048)\n\ncmd/demo/main.go [entry, untested]\n\ninternal/service/service.go [untested]\n| func Run() {\n\n",
       "source_args": [
         "--format=lines",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "## Repository Map · lines (2 files, 2 symbols)\nselection: 2 files, 2 symbols\n\n### Flow\nentry: cmd/demo/main.go\n\n### Dependencies\ncmd/demo → internal/service\n\ncmd/demo/main.go [entry, imports: 1]\n\ninternal/service/service.go [untested]\n│ func Run()\n\n"
     },
@@ -115,7 +115,7 @@
       "name": "format-xml",
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go",
+        "<repo>/testdata/basic-go",
         "context",
         "map",
         "--map-format=xml"
@@ -123,7 +123,7 @@
       "pan_output": "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?\u003e\n\u003crepomap files=\"2\"\u003e\n  \u003cfile path=\"cmd/demo/main.go\" lang=\"go\" score=\"65\"\u003e\n    \u003csymbol name=\"main\" kind=\"function\" line=\"5\"\u003e()\u003c/symbol\u003e\n  \u003c/file\u003e\n  \u003cfile path=\"internal/service/service.go\" lang=\"go\" score=\"28\"\u003e\n    \u003csymbol name=\"Run\" kind=\"function\" line=\"3\"\u003e()\u003c/symbol\u003e\n    \u003csymbol name=\"helper\" kind=\"function\" line=\"7\"\u003e()\u003c/symbol\u003e\n  \u003c/file\u003e\n\u003c/repomap\u003e\n",
       "source_args": [
         "--format=xml",
-        "/Users/vampire/code/go/src/private/pan/testdata/basic-go"
+        "<repo>/testdata/basic-go"
       ],
       "source_output": "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?\u003e\n\u003crepomap files=\"2\" symbols=\"2\" selected-files=\"2\" selected-symbols=\"2\" omitted-files=\"0\" omitted-symbols=\"0\"\u003e\n  \u003cdependencies\u003e\n    \u003cpkg name=\"example.com/basic/cmd/demo\"\u003eexample.com/basic/internal/service\u003c/pkg\u003e\n  \u003c/dependencies\u003e\n  \u003cfile path=\"cmd/demo/main.go\" lang=\"go\" score=\"50\" tag=\"entry\" detail=\"0\" pkg=\"main\" parsed=\"go_ast\" imports=\"1\"\u003e\n    \u003csymbols\u003e\n      \u003csym name=\"main\" kind=\"function\" line=\"5\" span=\"3\"/\u003e\n    \u003c/symbols\u003e\n  \u003c/file\u003e\n  \u003cfile path=\"internal/service/service.go\" lang=\"go\" score=\"41\" detail=\"0\" pkg=\"service\" parsed=\"go_ast\" imported-by=\"1\" untested=\"true\"\u003e\n    \u003csymbols\u003e\n      \u003csym name=\"Run\" kind=\"function\" exported=\"true\" line=\"3\" span=\"3\"\u003e()\u003c/sym\u003e\n    \u003c/symbols\u003e\n  \u003c/file\u003e\n\u003c/repomap\u003e\n"
     }

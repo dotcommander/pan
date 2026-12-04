@@ -584,7 +584,7 @@
       "source_exit_code": 1,
       "pan_exit_code": 0,
       "source_output": "",
-      "pan_output": "pan pan/v1\ncommand: improve refactor\nrepository: /Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-refactor/v1\",\n  \"run_type\": \"refactor\",\n  \"repo_path\": \"/Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"structural_metrics\": false,\n  \"history_path\": \"/private/tmp/pan-parity-janitor-state/history.jsonl\",\n  \"attempts\": 0\n}\n",
+      "pan_output": "pan pan/v1\ncommand: improve refactor\nrepository: <repo>/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-refactor/v1\",\n  \"run_type\": \"refactor\",\n  \"repo_path\": \"<repo>/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"structural_metrics\": false,\n  \"history_path\": \"/private/tmp/pan-parity-janitor-state/history.jsonl\",\n  \"attempts\": 0\n}\n",
       "assertion": "source-failure-pan-success"
     },
     {
@@ -634,7 +634,7 @@
       "source_exit_code": 1,
       "pan_exit_code": 0,
       "source_output": "",
-      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: /Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"/Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.9,\n  \"floor_percent\": 90,\n  \"history_path\": \"/private/tmp/pan-parity-janitor-state/history.jsonl\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: <repo>/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"<repo>/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.9,\n  \"floor_percent\": 90,\n  \"history_path\": \"/private/tmp/pan-parity-janitor-state/history.jsonl\"\n}\n",
       "assertion": "source-failure-pan-success"
     },
     {
@@ -652,7 +652,7 @@
       "source_exit_code": 1,
       "pan_exit_code": 0,
       "source_output": "",
-      "pan_output": "pan pan/v1\ncommand: improve refactor\nrepository: /Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-refactor/v1\",\n  \"run_type\": \"refactor\",\n  \"repo_path\": \"/Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"structural_metrics\": false,\n  \"history_path\": \"/Users/vampire/Library/Application Support/pan/improve/history.jsonl\",\n  \"attempts\": 0\n}\n",
+      "pan_output": "pan pan/v1\ncommand: improve refactor\nrepository: <repo>/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-refactor/v1\",\n  \"run_type\": \"refactor\",\n  \"repo_path\": \"<repo>/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"structural_metrics\": false,\n  \"history_path\": \"<home>/Library/Application Support/pan/improve/history.jsonl\",\n  \"attempts\": 0\n}\n",
       "assertion": "source-failure-pan-success"
     },
     {
@@ -670,7 +670,7 @@
       "source_exit_code": 1,
       "pan_exit_code": 0,
       "source_output": "",
-      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: /Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"/Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.7,\n  \"floor_percent\": 70,\n  \"history_path\": \"/Users/vampire/Library/Application Support/pan/improve/history.jsonl\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: <repo>/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"<repo>/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.7,\n  \"floor_percent\": 70,\n  \"history_path\": \"<home>/Library/Application Support/pan/improve/history.jsonl\"\n}\n",
       "assertion": "source-failure-pan-success"
     },
     {
@@ -742,7 +742,7 @@
       "source_exit_code": 1,
       "pan_exit_code": 0,
       "source_output": "",
-      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: /Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"/Users/vampire/code/go/src/private/pan/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.9,\n  \"floor_percent\": 90,\n  \"history_path\": \"/Users/vampire/Library/Application Support/pan/improve/history.jsonl\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: improve prep\nrepository: <repo>/testdata/parity/fixtures/janitor-v2\ncomplete: false\n\n{\n  \"schema\": \"pan.improve-prep/v1\",\n  \"run_type\": \"prep\",\n  \"repo_path\": \"<repo>/testdata/parity/fixtures/janitor-v2\",\n  \"success\": false,\n  \"outcome\": \"preflight\",\n  \"reason\": \"target working tree is not clean; commit or stash changes first\",\n  \"dry_run\": true,\n  \"live_apply\": \"dry-run; applied only on a disposable branch and rolled back before reporting\",\n  \"floor\": 0.9,\n  \"floor_percent\": 90,\n  \"history_path\": \"<home>/Library/Application Support/pan/improve/history.jsonl\"\n}\n",
       "assertion": "source-failure-pan-success"
     }
   ],

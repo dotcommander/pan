@@ -11,6 +11,7 @@
 *.test
 *.prof
 coverage.out
+!testdata/parity/fixtures/janitor-v2/coverage.out
 go.work.sum
 
 # Local agent contract

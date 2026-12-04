@@ -28,44 +28,44 @@
     {
       "name": "tokens-default",
       "source_args": [
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map"
       ],
       "source_output": "## Repository Map · enriched (1 files, 1 symbols, ~11 tokens)\nselection: 1 files, 1 symbols\n\n### Flow\nentry: main.go\n\nmain.go [entry]\n\n",
-      "pan_output": "pan pan/v1\ncommand: context map\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n{\n  \"mode\": \"enriched\",\n  \"token_budget\": 2048,\n  \"used_tokens\": 25,\n  \"total_files\": 1,\n  \"shown_files\": 1,\n  \"omitted_files\": 0,\n  \"detail_levels\": {\n    \"2\": 1\n  },\n  \"text\": \"repository map · enriched (1 files, 3 symbols, ~7 tokens, budget 2048)\\n\\nmain.go [entry, untested]\\n\\n\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: context map\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n{\n  \"mode\": \"enriched\",\n  \"token_budget\": 2048,\n  \"used_tokens\": 25,\n  \"total_files\": 1,\n  \"shown_files\": 1,\n  \"omitted_files\": 0,\n  \"detail_levels\": {\n    \"2\": 1\n  },\n  \"text\": \"repository map · enriched (1 files, 3 symbols, ~7 tokens, budget 2048)\\n\\nmain.go [entry, untested]\\n\\n\"\n}\n",
       "assertion": "both omitted-token invocations use the 2048 default, succeed, and include main.go"
     },
     {
       "name": "tokens-positive",
       "source_args": [
         "--tokens=64",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=64"
       ],
       "source_output": "## Repository Map · enriched (1 files, 1 symbols, ~11 tokens)\nselection: 1 files, 1 symbols\n\n### Flow\nentry: main.go\n\nmain.go [entry]\n\n",
-      "pan_output": "pan pan/v1\ncommand: context map\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n{\n  \"mode\": \"enriched\",\n  \"token_budget\": 64,\n  \"used_tokens\": 25,\n  \"total_files\": 1,\n  \"shown_files\": 1,\n  \"omitted_files\": 0,\n  \"detail_levels\": {\n    \"2\": 1\n  },\n  \"text\": \"repository map · enriched (1 files, 3 symbols, ~7 tokens, budget 64)\\n\\nmain.go [entry, untested]\\n\\n\"\n}\n",
+      "pan_output": "pan pan/v1\ncommand: context map\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n{\n  \"mode\": \"enriched\",\n  \"token_budget\": 64,\n  \"used_tokens\": 25,\n  \"total_files\": 1,\n  \"shown_files\": 1,\n  \"omitted_files\": 0,\n  \"detail_levels\": {\n    \"2\": 1\n  },\n  \"text\": \"repository map · enriched (1 files, 3 symbols, ~7 tokens, budget 64)\\n\\nmain.go [entry, untested]\\n\\n\"\n}\n",
       "assertion": "both positive-token invocations succeed and include main.go"
     },
     {
       "name": "tokens-zero",
       "source_args": [
         "--tokens=0",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=0"
@@ -80,11 +80,11 @@
       "name": "tokens-negative",
       "source_args": [
         "--tokens=-1",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "map",
         "--tokens=-1"

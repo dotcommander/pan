@@ -15,6 +15,39 @@ func TestV2ReceiptBindsEveryRequiredCase(t *testing.T) {
 	}
 }
 
+func TestHistoricalReceiptKeepsFixtureAndDigestChecks(t *testing.T) {
+	t.Parallel()
+	root := writeV2Fixture(t, true)
+	path := filepath.Join(root, "testdata/parity/receipts/v2.json")
+	r, err := readJSON[receipt](path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.RetiredSourceRoots = []string{".work/source"}
+	digest, err := fileSHA256(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "internal/x.go"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(root); err == nil || !strings.Contains(err.Error(), "snapshot is stale") {
+		t.Fatalf("current receipt accepted source drift: %v", err)
+	}
+	if err := checkHistoricalReceipt(root, path, digest, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkHistoricalReceipt(root, path, strings.Repeat("0", 64), r); err == nil {
+		t.Fatal("accepted wrong receipt digest")
+	}
+	if err := os.WriteFile(filepath.Join(root, "testdata/fixture/x.txt"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkHistoricalReceipt(root, path, digest, r); err == nil {
+		t.Fatal("accepted changed fixture")
+	}
+}
+
 func TestV2ReceiptRejectsMissingClaim(t *testing.T) {
 	root := writeV2Fixture(t, false)
 	err := check(root)

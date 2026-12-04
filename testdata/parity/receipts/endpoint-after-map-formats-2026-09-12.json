@@ -29,16 +29,16 @@
       "name": "list-text",
       "source_args": [
         "endpoint",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "endpoint"
       ],
       "source_output": "METHOD  PATTERN  HANDLER        FRAMEWORK  FILE:LINE\nGET     /health  healthHandler  net/http   main.go:7\n",
-      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n[\n  {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  }\n]\n",
+      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n[\n  {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  }\n]\n",
       "assertion": "both list the detected /health route in text; the route-detail cap does not alter list mode"
     },
     {
@@ -46,18 +46,18 @@
       "source_args": [
         "endpoint",
         "--json",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "--format",
         "json",
         "context",
         "endpoint"
       ],
       "source_output": "[\n  {\n    \"Method\": \"GET\",\n    \"Pattern\": \"/health\",\n    \"Handler\": \"healthHandler\",\n    \"Framework\": \"net/http\",\n    \"File\": \"main.go\",\n    \"Line\": 7\n  }\n]\n",
-      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"/Users/vampire/code/go/src/private/pan/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": [\n    {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    }\n  ]\n}\n",
+      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"<repo>/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": [\n    {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    }\n  ]\n}\n",
       "assertion": "both emit parseable JSON containing /health"
     },
     {
@@ -65,17 +65,17 @@
       "source_args": [
         "endpoint",
         "/health",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "endpoint",
         "/health"
       ],
       "source_output": "main.go:7  GET /health  healthHandler  [net/http]\n\nimpact:\nmain.go\n  parsed: go_ast\n  boundaries: HTTP\n  imports: net/http\n  score: 55 map[boundary:5 entry:50]\n  risk: medium\n  affected packages: main\n  read next:\n    - main.go:1-25 inspect target file\n",
-      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  },\n  \"handler\": {\n    \"file\": \"main.go\",\n    \"symbol\": {\n      \"name\": \"healthHandler\",\n      \"kind\": \"function\",\n      \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n      \"package\": \"main\",\n      \"end_line\": 13,\n      \"location\": {\n        \"path\": \"main.go\",\n        \"line\": 11\n      }\n    },\n    \"handle\": \"symbol:main.go::healthHandler#function@11\",\n    \"score\": 100,\n    \"basis\": \"exact\",\n    \"file_score\": 73,\n    \"detail_level\": 0\n  },\n  \"callees\": [\n    \"writeHealth\"\n  ],\n  \"impact\": {\n    \"file\": {\n      \"path\": \"main.go\",\n      \"language\": \"go\",\n      \"package\": \"main\",\n      \"score\": 73\n    },\n    \"imports\": [\n      \"net/http\"\n    ],\n    \"score_components\": {\n      \"entry\": 40,\n      \"orientation\": 33\n    },\n    \"parse_method\": \"go_ast\",\n    \"risk_level\": \"low\",\n    \"affected_packages\": [\n      \"main\"\n    ],\n    \"read_next\": [\n      {\n        \"path\": \"main.go\",\n        \"start\": 1,\n        \"end\": 1,\n        \"note\": \"inspect target file\"\n      }\n    ],\n    \"evidence\": {\n      \"imported_by\": \"syntactic\",\n      \"imports\": \"syntactic\",\n      \"risk_level\": \"heuristic\",\n      \"tests\": \"heuristic\"\n    }\n  }\n}\n",
+      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  },\n  \"handler\": {\n    \"file\": \"main.go\",\n    \"symbol\": {\n      \"name\": \"healthHandler\",\n      \"kind\": \"function\",\n      \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n      \"package\": \"main\",\n      \"end_line\": 13,\n      \"location\": {\n        \"path\": \"main.go\",\n        \"line\": 11\n      }\n    },\n    \"handle\": \"symbol:main.go::healthHandler#function@11\",\n    \"score\": 100,\n    \"basis\": \"exact\",\n    \"file_score\": 73,\n    \"detail_level\": 0\n  },\n  \"callees\": [\n    \"writeHealth\"\n  ],\n  \"impact\": {\n    \"file\": {\n      \"path\": \"main.go\",\n      \"language\": \"go\",\n      \"package\": \"main\",\n      \"score\": 73\n    },\n    \"imports\": [\n      \"net/http\"\n    ],\n    \"score_components\": {\n      \"entry\": 40,\n      \"orientation\": 33\n    },\n    \"parse_method\": \"go_ast\",\n    \"risk_level\": \"low\",\n    \"affected_packages\": [\n      \"main\"\n    ],\n    \"read_next\": [\n      {\n        \"path\": \"main.go\",\n        \"start\": 1,\n        \"end\": 1,\n        \"note\": \"inspect target file\"\n      }\n    ],\n    \"evidence\": {\n      \"imported_by\": \"syntactic\",\n      \"imports\": \"syntactic\",\n      \"risk_level\": \"heuristic\",\n      \"tests\": \"heuristic\"\n    }\n  }\n}\n",
       "assertion": "the default 400-line cap leaves this route detail complete in both binaries"
     },
     {
@@ -85,11 +85,11 @@
         "--max-output-lines",
         "0",
         "/health",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "endpoint",
         "/health",
@@ -97,7 +97,7 @@
         "0"
       ],
       "source_output": "main.go:7  GET /health  healthHandler  [net/http]\n\nimpact:\nmain.go\n  parsed: go_ast\n  boundaries: HTTP\n  imports: net/http\n  score: 55 map[boundary:5 entry:50]\n  risk: medium\n  affected packages: main\n  read next:\n    - main.go:1-25 inspect target file\n",
-      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  },\n  \"handler\": {\n    \"file\": \"main.go\",\n    \"symbol\": {\n      \"name\": \"healthHandler\",\n      \"kind\": \"function\",\n      \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n      \"package\": \"main\",\n      \"end_line\": 13,\n      \"location\": {\n        \"path\": \"main.go\",\n        \"line\": 11\n      }\n    },\n    \"handle\": \"symbol:main.go::healthHandler#function@11\",\n    \"score\": 100,\n    \"basis\": \"exact\",\n    \"file_score\": 73,\n    \"detail_level\": 0\n  },\n  \"callees\": [\n    \"writeHealth\"\n  ],\n  \"impact\": {\n    \"file\": {\n      \"path\": \"main.go\",\n      \"language\": \"go\",\n      \"package\": \"main\",\n      \"score\": 73\n    },\n    \"imports\": [\n      \"net/http\"\n    ],\n    \"score_components\": {\n      \"entry\": 40,\n      \"orientation\": 33\n    },\n    \"parse_method\": \"go_ast\",\n    \"risk_level\": \"low\",\n    \"affected_packages\": [\n      \"main\"\n    ],\n    \"read_next\": [\n      {\n        \"path\": \"main.go\",\n        \"start\": 1,\n        \"end\": 1,\n        \"note\": \"inspect target file\"\n      }\n    ],\n    \"evidence\": {\n      \"imported_by\": \"syntactic\",\n      \"imports\": \"syntactic\",\n      \"risk_level\": \"heuristic\",\n      \"tests\": \"heuristic\"\n    }\n  }\n}\n",
+      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  },\n  \"handler\": {\n    \"file\": \"main.go\",\n    \"symbol\": {\n      \"name\": \"healthHandler\",\n      \"kind\": \"function\",\n      \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n      \"package\": \"main\",\n      \"end_line\": 13,\n      \"location\": {\n        \"path\": \"main.go\",\n        \"line\": 11\n      }\n    },\n    \"handle\": \"symbol:main.go::healthHandler#function@11\",\n    \"score\": 100,\n    \"basis\": \"exact\",\n    \"file_score\": 73,\n    \"detail_level\": 0\n  },\n  \"callees\": [\n    \"writeHealth\"\n  ],\n  \"impact\": {\n    \"file\": {\n      \"path\": \"main.go\",\n      \"language\": \"go\",\n      \"package\": \"main\",\n      \"score\": 73\n    },\n    \"imports\": [\n      \"net/http\"\n    ],\n    \"score_components\": {\n      \"entry\": 40,\n      \"orientation\": 33\n    },\n    \"parse_method\": \"go_ast\",\n    \"risk_level\": \"low\",\n    \"affected_packages\": [\n      \"main\"\n    ],\n    \"read_next\": [\n      {\n        \"path\": \"main.go\",\n        \"start\": 1,\n        \"end\": 1,\n        \"note\": \"inspect target file\"\n      }\n    ],\n    \"evidence\": {\n      \"imported_by\": \"syntactic\",\n      \"imports\": \"syntactic\",\n      \"risk_level\": \"heuristic\",\n      \"tests\": \"heuristic\"\n    }\n  }\n}\n",
       "assertion": "zero is unlimited and neither output contains a truncation notice"
     },
     {
@@ -107,11 +107,11 @@
         "--max-output-lines",
         "9",
         "/health",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "context",
         "endpoint",
         "/health",
@@ -119,7 +119,7 @@
         "9"
       ],
       "source_output": "main.go:7  GET /health  healthHandler  [net/http]\n\nimpact:\nmain.go\n  parsed: go_ast\n  boundaries: HTTP\n  imports: net/http\n  score: 55 map[boundary:5 entry:50]\n  risk: medium\n\n[Output truncated: showing 9 of 12 lines (175 of 253 bytes). Narrow your query.]\n",
-      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n\n[Output truncated: showing 9 of 72 lines (183 of 1448 bytes). Narrow your query.]\n",
+      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n{\n  \"route\": {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n\n[Output truncated: showing 9 of 72 lines (183 of 1448 bytes). Narrow your query.]\n",
       "assertion": "a positive limit caps each text output and emits its truncation notice"
     },
     {
@@ -130,11 +130,11 @@
         "--max-output-lines",
         "1",
         "/health",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go"
+        "<repo>/testdata/http-go"
       ],
       "pan_args": [
         "--repo",
-        "/Users/vampire/code/go/src/private/pan/testdata/http-go",
+        "<repo>/testdata/http-go",
         "--format",
         "json",
         "context",
@@ -144,7 +144,7 @@
         "1"
       ],
       "source_output": "{\n  \"route\": {\n    \"Method\": \"GET\",\n    \"Pattern\": \"/health\",\n    \"Handler\": \"healthHandler\",\n    \"Framework\": \"net/http\",\n    \"File\": \"main.go\",\n    \"Line\": 7\n  },\n  \"impact\": {\n    \"file\": {\n      \"path\": \"main.go\",\n      \"handle\": \"file:main.go\",\n      \"language\": \"go\",\n      \"capability_tier\": \"full\",\n      \"package\": \"main\",\n      \"import_path\": \"example.com/http\",\n      \"parse_method\": \"go_ast\",\n      \"build_active\": true,\n      \"analysis_mode\": \"semantic\",\n      \"score\": 55,\n      \"score_components\": {\n        \"boundary\": 5,\n        \"entry\": 50\n      },\n      \"detail_level\": 0,\n      \"boundaries\": [\n        \"HTTP\"\n      ],\n      \"imports\": [\n        \"net/http\"\n      ],\n      \"symbols\": [\n        {\n          \"name\": \"main\",\n          \"handle\": \"symbol:main.go::main#function@5\",\n          \"file_handle\": \"file:main.go\",\n          \"kind\": \"function\",\n          \"line\": 5,\n          \"end_line\": 9,\n          \"hash\": \"1c89dbd8e364d61d02e3e73693c93c8181d57cf43bc8b73cedf0e93ce3cd2dfe\"\n        }\n      ]\n    },\n    \"imports\": [\n      \"net/http\"\n    ],\n    \"boundaries\": [\n      \"HTTP\"\n    ],\n    \"score_components\": {\n      \"boundary\": 5,\n      \"entry\": 50\n    },\n    \"parse_method\": \"go_ast\",\n    \"risk_level\": \"medium\",\n    \"affected_packages\": [\n      \"main\"\n    ],\n    \"read_next\": [\n      {\n        \"file\": \"main.go\",\n        \"start_line\": 1,\n        \"end_line\": 25,\n        \"reason\": \"inspect target file\"\n      }\n    ]\n  }\n}\n",
-      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"/Users/vampire/code/go/src/private/pan/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": {\n    \"route\": {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    },\n    \"handler\": {\n      \"file\": \"main.go\",\n      \"symbol\": {\n        \"name\": \"healthHandler\",\n        \"kind\": \"function\",\n        \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n        \"package\": \"main\",\n        \"end_line\": 13,\n        \"location\": {\n          \"path\": \"main.go\",\n          \"line\": 11\n        }\n      },\n      \"handle\": \"symbol:main.go::healthHandler#function@11\",\n      \"score\": 100,\n      \"basis\": \"exact\",\n      \"file_score\": 73,\n      \"detail_level\": 0\n    },\n    \"callees\": [\n      \"writeHealth\"\n    ],\n    \"impact\": {\n      \"file\": {\n        \"path\": \"main.go\",\n        \"language\": \"go\",\n        \"package\": \"main\",\n        \"score\": 73\n      },\n      \"imports\": [\n        \"net/http\"\n      ],\n      \"score_components\": {\n        \"entry\": 40,\n        \"orientation\": 33\n      },\n      \"parse_method\": \"go_ast\",\n      \"risk_level\": \"low\",\n      \"affected_packages\": [\n        \"main\"\n      ],\n      \"read_next\": [\n        {\n          \"path\": \"main.go\",\n          \"start\": 1,\n          \"end\": 1,\n          \"note\": \"inspect target file\"\n        }\n      ],\n      \"evidence\": {\n        \"imported_by\": \"syntactic\",\n        \"imports\": \"syntactic\",\n        \"risk_level\": \"heuristic\",\n        \"tests\": \"heuristic\"\n      }\n    }\n  }\n}\n",
+      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"<repo>/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": {\n    \"route\": {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    },\n    \"handler\": {\n      \"file\": \"main.go\",\n      \"symbol\": {\n        \"name\": \"healthHandler\",\n        \"kind\": \"function\",\n        \"signature\": \"(w http.ResponseWriter, r *http.Request)\",\n        \"package\": \"main\",\n        \"end_line\": 13,\n        \"location\": {\n          \"path\": \"main.go\",\n          \"line\": 11\n        }\n      },\n      \"handle\": \"symbol:main.go::healthHandler#function@11\",\n      \"score\": 100,\n      \"basis\": \"exact\",\n      \"file_score\": 73,\n      \"detail_level\": 0\n    },\n    \"callees\": [\n      \"writeHealth\"\n    ],\n    \"impact\": {\n      \"file\": {\n        \"path\": \"main.go\",\n        \"language\": \"go\",\n        \"package\": \"main\",\n        \"score\": 73\n      },\n      \"imports\": [\n        \"net/http\"\n      ],\n      \"score_components\": {\n        \"entry\": 40,\n        \"orientation\": 33\n      },\n      \"parse_method\": \"go_ast\",\n      \"risk_level\": \"low\",\n      \"affected_packages\": [\n        \"main\"\n      ],\n      \"read_next\": [\n        {\n          \"path\": \"main.go\",\n          \"start\": 1,\n          \"end\": 1,\n          \"note\": \"inspect target file\"\n        }\n      ],\n      \"evidence\": {\n        \"imported_by\": \"syntactic\",\n        \"imports\": \"syntactic\",\n        \"risk_level\": \"heuristic\",\n        \"tests\": \"heuristic\"\n      }\n    }\n  }\n}\n",
       "assertion": "the text line cap does not truncate either parseable JSON result"
     },
     {
@@ -157,7 +157,7 @@
         "endpoint"
       ],
       "source_output": "METHOD  PATTERN  HANDLER        FRAMEWORK  FILE:LINE\nGET     /health  healthHandler  net/http   main.go:7\n",
-      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: /Users/vampire/code/go/src/private/pan/testdata/http-go\ncomplete: true\n\n[\n  {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  }\n]\n",
+      "pan_output": "pan pan/v1\ncommand: context endpoint\nrepository: <repo>/testdata/http-go\ncomplete: true\n\n[\n  {\n    \"method\": \"GET\",\n    \"pattern\": \"/health\",\n    \"handler\": \"healthHandler\",\n    \"framework\": \"net/http\",\n    \"file\": \"main.go\",\n    \"line\": 7,\n    \"confidence\": \"lexical\"\n  }\n]\n",
       "assertion": "with the process directory set to the fixture, both omitted-directory invocations list /health"
     },
     {
@@ -173,7 +173,7 @@
         "endpoint"
       ],
       "source_output": "[\n  {\n    \"Method\": \"GET\",\n    \"Pattern\": \"/health\",\n    \"Handler\": \"healthHandler\",\n    \"Framework\": \"net/http\",\n    \"File\": \"main.go\",\n    \"Line\": 7\n  }\n]\n",
-      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"/Users/vampire/code/go/src/private/pan/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": [\n    {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    }\n  ]\n}\n",
+      "pan_output": "{\n  \"schema_version\": \"pan/v1\",\n  \"command\": [\n    \"context\",\n    \"endpoint\"\n  ],\n  \"repository\": \"<repo>/testdata/http-go\",\n  \"analysis\": {\n    \"complete\": true\n  },\n  \"result\": [\n    {\n      \"method\": \"GET\",\n      \"pattern\": \"/health\",\n      \"handler\": \"healthHandler\",\n      \"framework\": \"net/http\",\n      \"file\": \"main.go\",\n      \"line\": 7,\n      \"confidence\": \"lexical\"\n    }\n  ]\n}\n",
       "assertion": "with the process directory set to the fixture, both omitted-directory invocations emit parseable JSON containing /health"
     }
   ],
