@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 )
 
 type fileState struct {
 	ref         specRef
 	fingerprint [sha256.Size]byte
+	readFailed  bool
 }
 
 func loadPlans(set *collectionSet, plans []collectionPlan) (map[string]fileState, error) {
@@ -28,7 +31,7 @@ func loadPlans(set *collectionSet, plans []collectionPlan) (map[string]fileState
 				return nil, fmt.Errorf("read %s: %w", absolute, err)
 			}
 			state := fileState{ref: specRef{collection: plan.name, name: file.basename, sourcePath: absolute, collectionSource: plan.sourcePath}, fingerprint: sha256.Sum256(data)}
-			if err := set.add(state.ref); err != nil {
+			if err := set.add(state.ref, data); err != nil {
 				return nil, err
 			}
 			current[absolute] = state
@@ -54,15 +57,39 @@ func refresh(set *collectionSet, plans []collectionPlan, states map[string]fileS
 	wanted, preserve := desiredRefs(plans)
 	removeMissing(set, states, wanted, preserve)
 	loadChanged(set, states, wanted)
+	set.publishDiscoveryErrors(preserve)
 	return states
 }
 
-func desiredRefs(plans []collectionPlan) (map[string]specRef, map[string]bool) {
+// Keep discovery failures separate from per-file parse/read failures. Recovery
+// can then clear a collection warning even when its files have identical bytes.
+func (cs *collectionSet) publishDiscoveryErrors(failures map[string]error) {
+	var messages map[string]string
+	if len(failures) != 0 {
+		messages = make(map[string]string, len(failures)+1)
+		var root []string
+		for name, err := range failures {
+			message := fmt.Sprintf("%s: %s", name, err)
+			messages[name] = encodeRefreshError(message)
+			root = append(root, message)
+		}
+		sort.Strings(root)
+		messages[""] = encodeRefreshError(strings.Join(root, "; "))
+	}
+	cs.mu.Lock()
+	cs.discoveryErrors = messages
+	cs.mu.Unlock()
+}
+
+func desiredRefs(plans []collectionPlan) (map[string]specRef, map[string]error) {
 	wanted := make(map[string]specRef)
-	preserve := make(map[string]bool)
+	preserve := make(map[string]error)
 	for _, plan := range plans {
-		files, ok := refreshedFiles(plan, preserve)
-		if !ok {
+		files, err := refreshedFiles(plan)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				preserve[plan.name] = err
+			}
 			continue
 		}
 		for _, file := range files {
@@ -73,42 +100,25 @@ func desiredRefs(plans []collectionPlan) (map[string]specRef, map[string]bool) {
 	return wanted, preserve
 }
 
-func refreshedFiles(plan collectionPlan, preserve map[string]bool) ([]specFile, bool) {
+func refreshedFiles(plan collectionPlan) ([]specFile, error) {
 	info, err := os.Stat(plan.sourcePath)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			preserve[plan.name] = true
-		}
-		return nil, false
+		return nil, err
 	}
 	if !info.IsDir() {
-		return plan.specs, true
+		return plan.specs, nil
 	}
 	paths, err := yamlFiles(plan.sourcePath)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			preserve[plan.name] = true
-		}
-		return nil, false
+		return nil, err
 	}
 	// A successful empty listing confirms absence; a discovery error does not.
-	files := make([]specFile, 0, len(paths))
-	seen := make(map[string]bool)
-	for _, path := range paths {
-		name := basename(path)
-		if seen[name] {
-			preserve[plan.name] = true
-			return nil, false
-		}
-		seen[name] = true
-		files = append(files, specFile{basename: name, path: path})
-	}
-	return files, true
+	return collectionFiles(plan.name, paths)
 }
 
-func removeMissing(set *collectionSet, states map[string]fileState, wanted map[string]specRef, preserve map[string]bool) {
+func removeMissing(set *collectionSet, states map[string]fileState, wanted map[string]specRef, preserve map[string]error) {
 	for path, old := range states {
-		if preserve[old.ref.collection] {
+		if preserve[old.ref.collection] != nil {
 			continue
 		}
 		if _, ok := wanted[path]; !ok {
@@ -122,16 +132,22 @@ func loadChanged(set *collectionSet, states map[string]fileState, wanted map[str
 	for path, ref := range wanted {
 		data, err := os.ReadFile(path)
 		if err != nil {
+			if !states[path].readFailed {
+				set.markRefreshError(ref, err)
+			}
+			states[path] = fileState{ref: ref, readFailed: true}
 			continue
 		}
 		fingerprint := sha256.Sum256(data)
-		if old, ok := states[path]; ok && old.fingerprint == fingerprint && old.ref == ref {
+		if old, ok := states[path]; ok && !old.readFailed && old.fingerprint == fingerprint && old.ref == ref {
 			continue
 		}
 		state := fileState{ref: ref, fingerprint: fingerprint}
 		// Keep the previous page on a malformed partial write. Recording this
 		// fingerprint avoids retrying an unchanged invalid file every poll.
-		_ = set.add(ref)
+		if err := set.add(ref, data); err != nil {
+			set.markRefreshError(ref, err)
+		}
 		states[path] = state
 	}
 }

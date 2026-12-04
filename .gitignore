@@ -5,6 +5,7 @@
 # Required Go package; override the global cache/ ignore rule.
 !/internal/cache/
 !/internal/cache/**
+!/testdata/retrieval/pan-symptoms-v1/corpus/internal/cache/
 
 # Go test and profiling artifacts.
 *.test

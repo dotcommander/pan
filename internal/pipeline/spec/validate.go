@@ -329,16 +329,26 @@ func validateLoop(s *Spec) []error {
 	if s.Loop == nil {
 		return nil
 	}
-	phaseNames := make(map[string]int, len(s.Phases))
-	for idx, p := range s.Phases {
-		phaseNames[p.Name] = idx
-	}
+	return append(s.diagramLoopErrors(), validateLoopScopeConsistency(s)...)
+}
 
-	var errs []error
-	errs = append(errs, validateLoopMembership(s, phaseNames)...)
-	errs = append(errs, validateLoopOrdering(s, phaseNames)...)
-	errs = append(errs, validateLoopScopeConsistency(s)...)
-	return errs
+// ValidateDiagramLoop checks the membership and phase order used by the renderer.
+func (s *Spec) ValidateDiagramLoop() error {
+	if s == nil {
+		return errors.New("missing pipeline spec")
+	}
+	if s.Loop == nil {
+		return nil
+	}
+	return errors.Join(s.diagramLoopErrors()...)
+}
+
+func (s *Spec) diagramLoopErrors() []error {
+	indexes := make(map[string]int, len(s.Phases))
+	for i, phase := range s.Phases {
+		indexes[phase.Name] = i
+	}
+	return append(validateLoopMembership(s, indexes), validateLoopOrdering(s, indexes)...)
 }
 
 func validateLoopMembership(s *Spec, phaseNames map[string]int) []error {

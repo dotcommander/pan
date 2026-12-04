@@ -22,7 +22,7 @@ func (cs *collectionSet) specPage(collection, name string) *servedPage {
 	if c == nil || c.specs[name] == nil {
 		return nil
 	}
-	return c.specs[name].page
+	return c.specs[name].page.withRefreshError(cs.discoveryErrors[collection])
 }
 
 func (c *loadedCollection) summary(name string) spec.CollectionSummary {
@@ -36,6 +36,7 @@ func (c *loadedCollection) summary(name string) spec.CollectionSummary {
 
 func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 	cs.mu.Lock()
+	discoveryError := cs.discoveryErrors[name]
 	if name != "" {
 		c := cs.collections[name]
 		if c == nil {
@@ -44,7 +45,7 @@ func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 		}
 		// Preserve the single-spec alias even when only the diagram body changed.
 		if only := c.specs[name]; len(c.specs) == 1 && only != nil {
-			page := only.page
+			page := only.page.withRefreshError(discoveryError)
 			cs.mu.Unlock()
 			return page, nil
 		}
@@ -55,7 +56,8 @@ func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 		cs.indexes[name] = load
 	}
 	cs.mu.Unlock()
-	return load()
+	page, err := load()
+	return page.withRefreshError(discoveryError), err
 }
 
 // Capture summaries under the collection lock. Render each snapshot once,
@@ -78,6 +80,6 @@ func (cs *collectionSet) indexSnapshot(name string) func() (*servedPage, error) 
 		if err := draw(&out); err != nil {
 			return nil, err
 		}
-		return newServedPage(out.Bytes()), nil
+		return newServedPage(out.Bytes(), ""), nil
 	})
 }

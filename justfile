@@ -61,3 +61,7 @@ install: build
         exit 1
     fi
     ln -s "$target" "$destination"
+
+# Score top-five file and source-line hits on the frozen Pan symptom corpus.
+bench-symptoms:
+    @go run ./tools/bench-symptoms

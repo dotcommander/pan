@@ -16,7 +16,7 @@ func TestIndexSnapshotsFollowSummaryChanges(t *testing.T) {
 		file := filepath.Join(dir, collection+".yaml")
 		writeSpec(t, file, "First")
 		ref := specRef{collection: collection, name: "page", sourcePath: file, collectionSource: dir}
-		if err := set.add(ref); err != nil {
+		if err := addSpecFromFile(t, set, ref); err != nil {
 			t.Fatal(err)
 		}
 		return ref
@@ -32,7 +32,7 @@ func TestIndexSnapshotsFollowSummaryChanges(t *testing.T) {
 	if err := os.WriteFile(first.sourcePath, []byte(strings.Replace(string(body), "label: in", "label: out", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := set.add(first); err != nil {
+	if err := addSpecFromFile(t, set, first); err != nil {
 		t.Fatal(err)
 	}
 	if root != indexForTest(t, set, "") || one != indexForTest(t, set, "one") {
@@ -40,7 +40,7 @@ func TestIndexSnapshotsFollowSummaryChanges(t *testing.T) {
 	}
 
 	writeSpec(t, first.sourcePath, "Updated")
-	if err := set.add(first); err != nil {
+	if err := addSpecFromFile(t, set, first); err != nil {
 		t.Fatal(err)
 	}
 	var workers sync.WaitGroup

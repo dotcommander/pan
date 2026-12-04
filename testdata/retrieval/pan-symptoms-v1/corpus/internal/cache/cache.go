@@ -1,0 +1,336 @@
+// Package cache persists bounded analysis snapshots keyed by repository
+// root and validates their freshness from file identity stamps and SHA-256
+// content manifests. The store lives outside the target repository (the user
+// cache directory by default) so analysis commands stay read-only; only the
+// explicit cache lifecycle commands write it. Both Inspect and LoadValidated
+// check file metadata stamps and every captured SHA-256 content hash. They
+// also reject metadata changes observed across capture; these checks do not
+// reserve quiescence or guarantee an atomic repository snapshot.
+package cache
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/config"
+	"github.com/dotcommander/pan/internal/pipeline/atomicfile"
+)
+
+// Version is the on-disk cache format version.
+const Version = 2
+
+// EntryFile is the single file this package owns inside a cache directory.
+const (
+	EntryFile = "analysis.json"
+
+	reasonMissingCache             = "missing_cache"
+	reasonAnalyzerRevisionMismatch = "analyzer_revision_mismatch"
+	reasonContentChanged           = "content_changed"
+	reasonFresh                    = "fresh"
+)
+
+// Entry is the persisted cache record.
+type Entry struct {
+	Version           int                          `json:"version"`
+	SchemaVersion     string                       `json:"schema_version"`
+	AnalyzerRevision  string                       `json:"analyzer_revision"`
+	Root              string                       `json:"root"`
+	BuiltAt           time.Time                    `json:"built_at"`
+	ConfigFingerprint string                       `json:"config_fingerprint"`
+	Snapshot          analyze.Snapshot             `json:"snapshot"`
+	Stamps            map[string]analyze.FileStamp `json:"stamps"`
+	// Manifest contains content hashes. Raw source is deliberately not persisted.
+	Manifest map[string]string `json:"manifest"`
+}
+
+// Status describes the usability and freshness of one cache entry.
+type Status struct {
+	CachePath    string     `json:"cache_path"`
+	Exists       bool       `json:"exists"`
+	Usable       bool       `json:"usable"`
+	Stale        bool       `json:"stale"`
+	Reason       string     `json:"reason,omitempty"`
+	Root         string     `json:"root,omitempty"`
+	BuiltAt      *time.Time `json:"built_at,omitempty"`
+	TrackedFiles int        `json:"tracked_files,omitempty"`
+	Version      int        `json:"version,omitempty"`
+}
+
+// ClearResult reports what one clear operation removed.
+type ClearResult struct {
+	CachePath string   `json:"cache_path"`
+	Removed   []string `json:"removed"`
+	Reason    string   `json:"reason,omitempty"`
+}
+
+// DefaultDir returns the default cache root: the user cache directory plus
+// "pan".
+func DefaultDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user cache directory: %w", err)
+	}
+	return filepath.Join(base, "pan"), nil
+}
+
+// DirFor derives one cache directory for root under base. Root paths map to
+// stable directory names so multiple checkouts can coexist.
+func DirFor(base, root string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return filepath.Join(base, hex.EncodeToString(sum[:])[:16])
+}
+
+// Fingerprint canonicalizes the analysis bounds a snapshot was built under.
+// A cache entry produced under different bounds is a different analysis and
+// must not be reused as-is.
+func Fingerprint(cfg config.Config) string {
+	normalized := cfg.Normalized()
+	data, err := json.Marshal(struct {
+		MaxFiles        int      `json:"max_files"`
+		MaxFileBytes    int64    `json:"max_file_bytes"`
+		MaxTotalBytes   int64    `json:"max_total_bytes"`
+		MaxNodes        int      `json:"max_nodes"`
+		MaxInstructions int      `json:"max_instructions"`
+		Exclude         []string `json:"exclude"`
+		IncludePaths    []string `json:"include_paths,omitempty"`
+	}{
+		MaxFiles:        normalized.MaxFiles,
+		MaxFileBytes:    normalized.MaxFileBytes,
+		MaxTotalBytes:   normalized.MaxTotalBytes,
+		MaxNodes:        normalized.MaxNodes,
+		MaxInstructions: normalized.MaxInstructions,
+		Exclude:         normalized.Exclude,
+		IncludePaths:    normalized.IncludePaths,
+	})
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// SnapshotID returns the canonical identity of a compiled snapshot generation.
+// Request-local source/freshness metadata and diagnostics do not affect identity.
+func SnapshotID(cfg config.Config, snap analyze.Snapshot, manifest map[string]string) string {
+	identity := snap
+	identity.Status.Snapshot = nil
+	identity.Diagnostics = nil
+	data, _ := json.Marshal(struct {
+		Schema           string            `json:"schema"`
+		AnalyzerRevision string            `json:"analyzer_revision"`
+		Config           string            `json:"config"`
+		Manifest         map[string]string `json:"manifest"`
+		Snapshot         analyze.Snapshot  `json:"snapshot"`
+	}{analyze.SchemaVersion, analyze.AnalyzerRevision, Fingerprint(cfg), manifest, identity})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Store persists one warm entry for root under dir. It returns the cache
+// file path. The snapshot and stamps must come from the same pass over root.
+func Store(dir, root string, cfg config.Config, snap analyze.Snapshot, stamps map[string]analyze.FileStamp) (string, error) {
+	if snap.Captured == nil {
+		return "", errors.New("store cache: snapshot capture missing")
+	}
+	manifest := analyze.ManifestFromSnapshot(snap)
+	for _, file := range snap.Files {
+		if _, ok := manifest[file.Path]; !ok {
+			return "", errors.New("store cache: snapshot capture incomplete")
+		}
+	}
+	if snap.Status.Snapshot == nil || snap.Status.Snapshot.ID == "" {
+		snap.Status.Snapshot = &analyze.SnapshotInfo{ID: SnapshotID(cfg, snap, manifest)}
+	}
+	if len(manifest) == 0 && len(snap.Files) != 0 {
+		return "", errors.New("store cache: snapshot has no captured source manifest")
+	}
+	if len(stamps) == 0 && len(snap.Files) != 0 {
+		return "", errors.New("store cache: snapshot has no captured metadata stamps")
+	}
+	entry := Entry{
+		Version:           Version,
+		SchemaVersion:     analyze.SchemaVersion,
+		AnalyzerRevision:  analyze.AnalyzerRevision,
+		Root:              snap.Root,
+		BuiltAt:           time.Now().UTC(),
+		ConfigFingerprint: Fingerprint(cfg),
+		Snapshot:          snap,
+		Stamps:            stamps,
+		Manifest:          manifest,
+	}
+	if entry.Root == "" {
+		entry.Root = root
+	}
+	data, err := json.MarshalIndent(entry, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode cache entry: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create cache directory: %w", err)
+	}
+	path := filepath.Join(dir, EntryFile)
+	if err := atomicfile.Write(path, append(data, '\n'), 0o600); err != nil {
+		return "", fmt.Errorf("write cache entry: %w", err)
+	}
+	return path, nil
+}
+
+// LoadValidated loads a v2 entry and captures current source bytes once,
+// validating every persisted content hash before returning it.
+func LoadValidated(ctx context.Context, root, dir string, cfg config.Config) (analyze.Snapshot, Status, error) {
+	path := filepath.Join(dir, EntryFile)
+	status := Status{CachePath: path}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		status.Reason = reasonMissingCache
+		return analyze.Snapshot{}, status, fmt.Errorf("cache unavailable: %s", status.Reason)
+	}
+	status.Exists = true
+	var entry Entry
+	if unmarshalErr := json.Unmarshal(data, &entry); unmarshalErr != nil {
+		status.Reason = "corrupt_cache"
+		return analyze.Snapshot{}, status, fmt.Errorf("cache unavailable: %s", status.Reason)
+	}
+	status.Version, status.Root, status.TrackedFiles = entry.Version, entry.Root, len(entry.Stamps)
+	if !entry.BuiltAt.IsZero() {
+		built := entry.BuiltAt
+		status.BuiltAt = &built
+	}
+	status.Reason = entryCompatibilityReason(entry, root, cfg)
+	if status.Reason != "" {
+		return analyze.Snapshot{}, status, fmt.Errorf("cache unavailable: %s", status.Reason)
+	}
+	status.Usable = true
+	contents, after, reason := verifyManifest(ctx, root, cfg, entry, true)
+	if reason != "" {
+		status.Stale, status.Reason = true, reason
+		return analyze.Snapshot{}, status, fmt.Errorf("cache unavailable: %s", status.Reason)
+	}
+	snap := entry.Snapshot
+	snap.Captured = contents
+	snap.CapturedStamps = after
+	snap.Status.Snapshot = &analyze.SnapshotInfo{ID: entry.Snapshot.Status.Snapshot.ID, Source: "cache", Freshness: "verified_at_start", CheckedAt: time.Now().UTC()}
+	status.Reason = reasonFresh
+	return snap, status, nil
+}
+
+func entryCompatibilityReason(entry Entry, root string, cfg config.Config) string {
+	switch {
+	case entry.Version != Version:
+		return "version_mismatch"
+	case entry.SchemaVersion != analyze.SchemaVersion:
+		return "schema_mismatch"
+	case entry.AnalyzerRevision != analyze.AnalyzerRevision:
+		return reasonAnalyzerRevisionMismatch
+	case entry.Root != root:
+		return "root_mismatch"
+	case entry.ConfigFingerprint != Fingerprint(cfg):
+		return "config_changed"
+	case entry.Manifest == nil || (len(entry.Manifest) == 0 && len(entry.Snapshot.Files) != 0):
+		return "manifest_missing"
+	default:
+		return entryIdentityReason(entry, cfg)
+	}
+}
+
+func entryIdentityReason(entry Entry, cfg config.Config) string {
+	if entry.Snapshot.Status.Snapshot == nil || entry.Snapshot.Status.Snapshot.ID == "" {
+		return "snapshot_identity_missing"
+	}
+	if SnapshotID(cfg, entry.Snapshot, entry.Manifest) != entry.Snapshot.Status.Snapshot.ID {
+		return "snapshot_identity_mismatch"
+	}
+	for _, file := range entry.Snapshot.Files {
+		if _, ok := entry.Manifest[file.Path]; !ok {
+			return "manifest_missing"
+		}
+	}
+	return ""
+}
+
+func analyzeStampsChanged(a, b map[string]analyze.FileStamp) bool {
+	stale, _ := stampsStale(a, b)
+	return stale
+}
+
+// Inspect reports whether a usable, fresh cache entry exists for root under
+// dir. It builds a whole-tree identity stamp set to detect additions and
+// removals as well as changes to previously recorded files.
+func Inspect(ctx context.Context, root, dir string, cfg config.Config) Status {
+	path := filepath.Join(dir, EntryFile)
+	status := Status{CachePath: path}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		status.Reason = reasonMissingCache
+		return status
+	}
+	status.Exists = true
+	var entry Entry
+	if err = json.Unmarshal(data, &entry); err != nil {
+		status.Reason = "corrupt_cache"
+		return status
+	}
+	status.Version = entry.Version
+	status.Root = entry.Root
+	if !entry.BuiltAt.IsZero() {
+		built := entry.BuiltAt
+		status.BuiltAt = &built
+	}
+	status.TrackedFiles = len(entry.Stamps)
+	if status.Reason = entryCompatibilityReason(entry, root, cfg); status.Reason != "" {
+		return status
+	}
+	status.Usable = true
+	if _, _, reason := verifyManifest(ctx, root, cfg, entry, false); reason != "" {
+		status.Stale, status.Reason = true, reason
+		return status
+	}
+	status.Reason = reasonFresh
+	return status
+}
+
+// stampsStale compares recorded and current whole-tree identity stamps.
+func stampsStale(recorded, current map[string]analyze.FileStamp) (bool, string) {
+	for path, stamp := range recorded {
+		currentStamp, ok := current[path]
+		if !ok {
+			return true, "tracked_file_missing"
+		}
+		if currentStamp.Size != stamp.Size {
+			return true, "size_changed"
+		}
+		if !currentStamp.ModTime.Equal(stamp.ModTime) {
+			return true, "mtime_changed"
+		}
+	}
+	for path := range current {
+		if _, ok := recorded[path]; !ok {
+			return true, "tracked_file_added"
+		}
+	}
+	return false, ""
+}
+
+// Clear removes the pan-owned entry under dir. It never touches other files
+// in dir; a missing entry is an idempotent success.
+func Clear(dir string) (ClearResult, error) {
+	path := filepath.Join(dir, EntryFile)
+	result := ClearResult{CachePath: path}
+	err := os.Remove(path)
+	if err == nil {
+		result.Removed = []string{path}
+		return result, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return result, fmt.Errorf("remove cache entry: %w", err)
+	}
+	result.Reason = reasonMissingCache
+	return result, nil
+}

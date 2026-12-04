@@ -29,7 +29,7 @@ func (s *Spec) AsSummary(sourcePath, collection, basename string) Summary {
 		Basename:   basename,
 		Collection: collection,
 		SourcePath: sourcePath,
-		PhaseCount: len(s.Phases),
+		PhaseCount: len(s.AllPhases()),
 		StoreCount: len(s.Stores),
 	}
 }

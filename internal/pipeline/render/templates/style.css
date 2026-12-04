@@ -44,14 +44,6 @@
   --text-base: 13px;
   --text-md:   14px;
 
-  /* Spacing tokens */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
 }
 
 * { box-sizing: border-box; }
@@ -442,6 +434,9 @@ h1 {
 }
 
 .src-pill {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--green-bg);
   border: 1px solid #1e3828;
   color: #7aab8e;

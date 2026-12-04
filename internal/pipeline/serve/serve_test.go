@@ -137,6 +137,15 @@ func TestRefreshKeepsLastGoodCollectionOnSpecCollision(t *testing.T) {
 	mustContain(t, servePage(set, pagePath), "YML version")
 }
 
+func addSpecFromFile(t *testing.T, set *collectionSet, ref specRef) error {
+	t.Helper()
+	data, err := os.ReadFile(ref.sourcePath)
+	if err != nil {
+		return err
+	}
+	return set.add(ref, data)
+}
+
 func writeSpec(t *testing.T, path, title string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(fmt.Sprintf(testSpec, title)), 0o600); err != nil {
