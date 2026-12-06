@@ -18,6 +18,7 @@ import (
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/lsp"
 	"github.com/dotcommander/pan/internal/provider"
+	"github.com/dotcommander/pan/internal/repo"
 )
 
 const (
@@ -133,9 +134,24 @@ func newProviderReader(root string, exclude []string, limit int) (*providerReade
 	}
 	set := make(map[string]bool, len(exclude))
 	for _, path := range exclude {
-		set[filepath.ToSlash(filepath.Clean(path))] = true
+		cleaned := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(path)), "/")
+		if cleaned != "" && cleaned != "." {
+			set[cleaned] = true
+		}
 	}
 	return &providerReader{root: abs, exclude: set, limit: limit}, nil
+}
+
+func isExcludedPath(slash string, excludes map[string]bool) bool {
+	if slash == "" || slash == "." || len(excludes) == 0 {
+		return false
+	}
+	for ex := range excludes {
+		if slash == ex || strings.HasPrefix(slash, ex+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *providerReader) path(rel string) (full, slash string, err error) {
@@ -150,7 +166,7 @@ func (r *providerReader) path(rel string) (full, slash string, err error) {
 		return "", "", errors.New("path escapes repository")
 	}
 	slash = filepath.ToSlash(clean)
-	if deniedProviderPath(slash) || r.exclude[slash] {
+	if deniedProviderPath(slash) || isExcludedPath(slash, r.exclude) {
 		return "", "", fmt.Errorf("path %q is excluded", rel)
 	}
 	full = filepath.Join(r.root, clean)
@@ -158,13 +174,19 @@ func (r *providerReader) path(rel string) (full, slash string, err error) {
 	if err != nil || check == parentDir || strings.HasPrefix(check, parentDir+string(filepath.Separator)) {
 		return "", "", errors.New("path escapes repository")
 	}
-	if resolved, resolveErr := filepath.EvalSymlinks(full); resolveErr == nil {
+	resolved, resolveErr := filepath.EvalSymlinks(full)
+	if resolveErr == nil {
 		check, err = filepath.Rel(r.root, resolved)
-		if err == nil && deniedProviderPath(filepath.ToSlash(check)) {
+		resolvedSlash := filepath.ToSlash(check)
+		if err == nil && (deniedProviderPath(resolvedSlash) || isExcludedPath(resolvedSlash, r.exclude)) {
 			return "", "", errors.New("path resolves to excluded content")
 		}
 		if err != nil || check == parentDir || strings.HasPrefix(check, parentDir+string(filepath.Separator)) {
 			return "", "", errors.New("path escapes repository through symlink")
+		}
+	} else if os.IsNotExist(resolveErr) && clean != "" {
+		if rejectErr := repo.RejectSymlinks(r.root, clean, false); rejectErr != nil {
+			return "", "", rejectErr
 		}
 	}
 	return full, slash, nil
@@ -195,7 +217,7 @@ func (r *providerReader) files(path string) ([]string, error) {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		if rel != "." && deniedProviderPath(rel) {
+		if rel != "." && (deniedProviderPath(rel) || isExcludedPath(rel, r.exclude)) {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -204,7 +226,7 @@ func (r *providerReader) files(path string) ([]string, error) {
 		if entry.IsDir() {
 			return nil
 		}
-		if !entry.Type().IsRegular() || r.exclude[rel] {
+		if !entry.Type().IsRegular() {
 			return nil
 		}
 		files = append(files, rel)
@@ -615,7 +637,7 @@ func (r *providerReader) filterSnapshot(snap analyze.Snapshot) analyze.Snapshot 
 	allowed := make(map[string]bool, len(snap.Files))
 	files := make([]analyze.File, 0, len(snap.Files))
 	for _, file := range snap.Files {
-		if deniedProviderPath(file.Path) || r.exclude[file.Path] {
+		if deniedProviderPath(file.Path) || isExcludedPath(file.Path, r.exclude) {
 			continue
 		}
 		allowed[file.Path] = true

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 )
 
 // DocumentSchema is the schema stamped on every review report document.
@@ -59,27 +58,6 @@ func (d Document) Bytes() ([]byte, error) {
 		return nil, fmt.Errorf("review: encode document: %w", err)
 	}
 	return append(data, '\n'), nil
-}
-
-// ReadDocumentFile reads and validates a report document from path.
-func ReadDocumentFile(path string) (Document, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return Document{}, fmt.Errorf("review: open report %s: %w", path, err)
-	}
-	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, maxDocumentBytes+1))
-	if err != nil {
-		return Document{}, fmt.Errorf("review: read report %s: %w", path, err)
-	}
-	if len(data) > maxDocumentBytes {
-		return Document{}, fmt.Errorf("review: report %s exceeds %d bytes", path, maxDocumentBytes)
-	}
-	doc, err := ParseDocument(data)
-	if err != nil {
-		return Document{}, fmt.Errorf("review: invalid report %s: %w", path, err)
-	}
-	return doc, nil
 }
 
 // maxDocumentBytes bounds one report document read.
@@ -203,8 +181,14 @@ func validateReadItem(item ReadItem, index int, seen map[string]bool) error {
 	if item.Rank != index+1 {
 		return fmt.Errorf("row %d has rank %d", index+1, item.Rank)
 	}
+	if item.Path == "" {
+		return fmt.Errorf("row %d has an empty path", index+1)
+	}
 	if !ValidIdentity(item.EvidenceID) {
 		return fmt.Errorf("row %d has a malformed evidence identity", index+1)
+	}
+	if !matchesEvidenceIdentity(item) {
+		return fmt.Errorf("row %d has mismatched evidence identity", index+1)
 	}
 	if seen[item.EvidenceID] {
 		return fmt.Errorf("row %d duplicates evidence identity", index+1)
@@ -217,4 +201,16 @@ func validateReadItem(item ReadItem, index int, seen map[string]bool) error {
 		return fmt.Errorf("row %d has non-canonical lane %q", index+1, item.Lane)
 	}
 	return nil
+}
+
+func matchesEvidenceIdentity(item ReadItem) bool {
+	if item.EvidenceID == EvidenceIdentity(item) {
+		return true
+	}
+	if len(item.Why) == 0 && item.Why != nil {
+		withNilWhy := item
+		withNilWhy.Why = nil
+		return item.EvidenceID == EvidenceIdentity(withNilWhy)
+	}
+	return false
 }

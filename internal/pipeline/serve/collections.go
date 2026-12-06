@@ -164,7 +164,7 @@ func yamlFiles(dir string) ([]string, error) {
 	}
 	files := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() && isYAML(entry.Name()) {
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 && isYAML(entry.Name()) {
 			files = append(files, filepath.Join(dir, entry.Name()))
 		}
 	}

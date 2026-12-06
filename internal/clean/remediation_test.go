@@ -32,7 +32,7 @@ func TestTrackedMoveBacksUpBothOperands(t *testing.T) {
 	writeTestFile(t, root, "docs/new.md", "destination")
 	b := newActionBuilder()
 	b.gitAction("test", []string{"git", "mv", "--", "old.md", "docs/new.md"})
-	if err := validateActions(root, b.actions); err != nil {
+	if err := validateActions(root, ".work/archive", b.actions); err != nil {
 		t.Fatal(err)
 	}
 	rel, count, err := CreateBackup(root, ".work/archive", CollectTargets(b.actions), applyNow())

@@ -25,17 +25,6 @@ type walker struct {
 	depthSkipped     map[string]string
 }
 
-// Walk traverses the scan root within the configured depth, recording files,
-// directories, symlinks, and empty directories. It skips .git entirely,
-// detects and excludes nested repositories, records configured delete
-// directories (cache trees) as entries without descending, never descends
-// into the cleanup archive workspace, and honors the configured exclusion
-// list. The walk is read-only.
-func Walk(opts Options) ([]FileInfo, error) {
-	inventory, err := walkWithCoverage(opts)
-	return inventory.Files, err
-}
-
 func walkWithCoverage(opts Options) (walkInventory, error) {
 	root := opts.Root
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
@@ -48,7 +37,11 @@ func walkWithCoverage(opts Options) (walkInventory, error) {
 	if err := filepath.WalkDir(root, w.visit); err != nil {
 		return walkInventory{}, err
 	}
-	return walkInventory{Files: w.finish(), Coverage: w.coverage()}, nil
+	files, err := w.finish()
+	if err != nil {
+		return walkInventory{}, err
+	}
+	return walkInventory{Files: files, Coverage: w.coverage()}, nil
 }
 
 func newWalker(root string, opts Options) *walker {
@@ -101,10 +94,10 @@ func (w *walker) visitEntry(path string, d fs.DirEntry) error {
 		return fmt.Errorf("resolve %s: %w", path, relErr)
 	}
 	relSlash := filepath.ToSlash(relPath)
+	w.dirsWithChildren[filepath.Dir(path)] = true
 	if w.skipsEntry(path, relSlash, d) {
 		return skipEntry(d)
 	}
-	w.dirsWithChildren[filepath.Dir(path)] = true
 	w.files = append(w.files, w.newFileInfo(path, d, relPath))
 	if d.IsDir() && w.noDescend[d.Name()] {
 		return fs.SkipDir
@@ -171,11 +164,15 @@ func fillSymlink(fi *FileInfo, path string) {
 // finish post-processes the walked inventory: nested repositories are
 // dropped, complete childless directories are flagged empty, and
 // ignore-file suppression is applied.
-func (w *walker) finish() []FileInfo {
+func (w *walker) finish() ([]FileInfo, error) {
 	files := w.filterNestedRepos()
 	w.markEmptyDirs()
-	markSuppressed(files, loadIgnorePatterns(w.root, w.ignoreFile))
-	return files
+	patterns, err := loadIgnorePatterns(w.root, w.ignoreFile)
+	if err != nil {
+		return nil, err
+	}
+	markSuppressed(files, patterns)
+	return files, nil
 }
 
 // filterNestedRepos drops every entry inside a discovered nested

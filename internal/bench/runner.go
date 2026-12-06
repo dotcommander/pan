@@ -101,7 +101,11 @@ type BenchReport struct {
 	Truncations      []analyze.Truncation `json:"truncations,omitempty"`
 }
 
-// instanceIDPattern keeps work-directory names to safe filename runes.
+// sanitizeInstanceID keeps work-directory names to safe filename runes.
+func sanitizeInstanceID(id string) string {
+	return instanceIDPattern.ReplaceAllString(id, "_")
+}
+
 var instanceIDPattern = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // Run scores every dataset instance. Mirror and checkout failures skip the
@@ -133,6 +137,9 @@ func Run(ctx context.Context, snapshots SnapshotSource, options RunOptions) (Ben
 	}
 	var panMetrics, bm25Metrics []Metrics
 	for _, instance := range instances {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 		row, skip, err := scoreInstance(ctx, snapshots, options, instance)
 		if err != nil {
 			return report, fmt.Errorf("instance %s: %w", instance.ID, err)
@@ -175,8 +182,8 @@ func scoreInstance(ctx context.Context, snapshots SnapshotSource, options RunOpt
 	if err != nil || !info.IsDir() {
 		return nil, &SkippedInstance{ID: instance.ID, Reason: "mirror not found: " + mirror}, nil
 	}
-	workDir := filepath.Join(options.Work, instanceIDPattern.ReplaceAllString(instance.ID, "_"))
-	if err := resetWorkDir(workDir); err != nil {
+	workDir := filepath.Join(options.Work, sanitizeInstanceID(instance.ID))
+	if err := resetWorkDir(options.Work, workDir); err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(workDir) }()

@@ -31,7 +31,7 @@ const (
 )
 
 // binaryVersion is the human-readable pan binary version.
-const binaryVersion = "v0.13.0"
+const binaryVersion = "v0.14.0"
 
 const (
 	formatJSON     = "json"
@@ -124,16 +124,17 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 	if root.Artifact == "-" {
 		return fmt.Errorf("artifact must name a file; stdout is unsupported")
 	}
-	if requiresRepositoryBoundary(commandPath(kctx)) {
+	path := commandPath(kctx)
+	if requiresRepositoryBoundary(path) {
 		if err := prepareRepositoryTarget(root, args, os.Getenv("PAN_REPO")); err != nil {
 			return err
 		}
 	}
 	loader := deps.LoadConfig
-	if slices.Equal(commandPath(kctx), []string{scanCommand, doctorCommand}) && deps.LoadReadOnlyConfig != nil {
+	if (slices.Equal(path, []string{scanCommand, doctorCommand}) || slices.Equal(path, []string{"config", "print"})) && deps.LoadReadOnlyConfig != nil {
 		loader = deps.LoadReadOnlyConfig
 	}
-	if loader != nil && requiresConfigLoader(commandPath(kctx)) {
+	if loader != nil && requiresConfigLoader(path) {
 		cfg, err := loader()
 		if err != nil {
 			return &ExitError{Code: ExitConfig, Err: err}
@@ -145,7 +146,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 	if appTimeout := deps.App.EffectiveConfig().Config.CommandTimeout; appTimeout > 0 {
 		timeout = appTimeout
 	}
-	runCtx, cancel := commandContext(ctx, commandPath(kctx), timeout)
+	runCtx, cancel := commandContext(ctx, path, timeout)
 	defer cancel()
 	kctx.BindTo(runCtx, (*context.Context)(nil))
 	if root.Artifact == "" {
@@ -186,7 +187,7 @@ func requiresRepositoryBoundary(path []string) bool {
 	if slices.Equal(path, []string{"agent", "schema"}) {
 		return false
 	}
-	if slices.Equal(path, []string{"config", "init"}) || slices.Equal(path, []string{"config", "validate"}) {
+	if slices.Equal(path, []string{"config", "init"}) || slices.Equal(path, []string{"config", "validate"}) || slices.Equal(path, []string{"config", "print"}) {
 		return false
 	}
 	return !slices.Equal(path, []string{flowCommand, "render"}) &&

@@ -41,6 +41,12 @@ func NewDirected() *Directed {
 // AddEdge records from -> to. Duplicate edges are ignored; self-loops are
 // kept because they are meaningful evidence (for example recursion).
 func (g *Directed) AddEdge(from, to string) {
+	if g.out == nil {
+		g.out = make(map[string]map[string]struct{})
+	}
+	if g.in == nil {
+		g.in = make(map[string]map[string]struct{})
+	}
 	if g.out[from] == nil {
 		g.out[from] = make(map[string]struct{})
 	}

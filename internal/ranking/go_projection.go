@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"math"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -90,9 +89,7 @@ func (m *GoMap) Build(ctx context.Context) error {
 	if m.snap == nil {
 		cfg := config.Default()
 		cfg.MaxFileBytes = 1_000_000
-		if m.cfg.MaxFileSize < 0 {
-			cfg.MaxFileBytes = math.MaxInt64 - 1
-		} else if m.cfg.MaxFileSize > 0 {
+		if m.cfg.MaxFileSize > 0 {
 			cfg.MaxFileBytes = int64(m.cfg.MaxFileSize)
 		}
 		// Metadata retains over-cap files for coverage without reading or

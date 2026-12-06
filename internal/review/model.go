@@ -46,9 +46,10 @@ type modelScore struct {
 }
 
 type cachedModelScore struct {
-	Score   int
-	Summary string
-	Reasons []string
+	Score    int
+	Summary  string
+	Reasons  []string
+	CachedAt int64 `json:"cached_at,omitempty"`
 }
 
 // Resolve applies the documented loopback profile without reading or writing
@@ -126,7 +127,9 @@ func (o ModelOptions) Score(ctx context.Context, report Report) (Report, error) 
 	}
 	reorder(&report)
 	if !o.NoCache {
-		persistDiskCache(o, &cache)
+		if err := persistDiskCache(o, &cache); err != nil {
+			fmt.Fprintf(os.Stderr, "pan: model cache persist failed: %v\n", err)
+		}
 	}
 	return report, nil
 }

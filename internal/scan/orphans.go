@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/refevidence"
@@ -238,45 +237,4 @@ func EffectKinds() []string {
 	}
 	slices.Sort(kinds)
 	return kinds
-}
-
-// FilterKind restricts an effects report to one effect kind. Files without
-// a matching effect drop out, lanes recompute for the kept kind, and the
-// kinds summary keeps only the requested kind so counts stay consistent
-// with the visible files.
-func (r EffectsReport) FilterKind(kind string) EffectsReport {
-	patterns := effectTable()
-	out := EffectsReport{}
-	for _, file := range r.Files {
-		var kept []Effect
-		for _, effect := range file.Effects {
-			if effect.Kind == kind {
-				kept = append(kept, effect)
-			}
-		}
-		if len(kept) == 0 {
-			continue
-		}
-		out.Files = append(out.Files, EffectFile{
-			Path:    file.Path,
-			Lanes:   []string{effectKindLane(kind, patterns)},
-			Effects: kept,
-		})
-	}
-	for _, summary := range r.Kinds {
-		if summary.Name == kind {
-			out.Kinds = append(out.Kinds, summary)
-			break
-		}
-	}
-	if len(out.Files) == 0 {
-		out.FilesOmittedReason = "no files carry the requested effect kind"
-	}
-	slices.SortFunc(out.Files, func(a, b EffectFile) int {
-		if len(a.Effects) != len(b.Effects) {
-			return len(b.Effects) - len(a.Effects)
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
-	return out
 }

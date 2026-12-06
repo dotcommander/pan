@@ -92,11 +92,27 @@ type DiffOptions struct {
 // git object store for committed revisions and from bounded working-tree
 // reads for the worktree side, so the overlay never assumes the working
 // tree matches any revision.
-func StructuralDiff(ctx context.Context, root, rev string, options DiffOptions) (DiffReport, error) {
+// ValidateDiffRange validates one structural diff revision or range selector
+// before any repository stamp or git subprocess work begins.
+func ValidateDiffRange(rev string) error {
 	spec := diffSpec(rev)
 	if strings.HasPrefix(spec.head, ".") {
-		return DiffReport{Range: rev}, fmt.Errorf("structural diff: %q selects a symmetric A...B range; use A..B to name both revisions", rev)
+		return fmt.Errorf("structural diff: %q selects a symmetric A...B range; use A..B to name both revisions", rev)
 	}
+	if err := validateDiffRev(spec.base); err != nil {
+		return fmt.Errorf("structural diff: %w", err)
+	}
+	if err := validateDiffRev(spec.head); err != nil {
+		return fmt.Errorf("structural diff: %w", err)
+	}
+	return nil
+}
+
+func StructuralDiff(ctx context.Context, root, rev string, options DiffOptions) (DiffReport, error) {
+	if err := ValidateDiffRange(rev); err != nil {
+		return DiffReport{Range: rev}, err
+	}
+	spec := diffSpec(rev)
 	if spec.head == "" {
 		spec.head = diffNoRev
 	}
@@ -104,7 +120,7 @@ func StructuralDiff(ctx context.Context, root, rev string, options DiffOptions) 
 	if options.Top <= 0 {
 		options.Top = diffDefaultTop
 	}
-	diffArgs := []string{"diff", "--unified=0", "--find-renames", "--no-prefix"}
+	diffArgs := []string{"diff", "--unified=0", "--find-renames", "--no-prefix", "--end-of-options"}
 	if spec.mode == DiffModeWorktree {
 		diffArgs = append(diffArgs, spec.base)
 	} else {
@@ -116,7 +132,10 @@ func StructuralDiff(ctx context.Context, root, rev string, options DiffOptions) 
 		return report, fmt.Errorf("structural diff: %w", err)
 	}
 	parsed := parseUnifiedDiff(out)
-	files, notes := overlayDiffFiles(ctx, root, spec, parsed)
+	files, notes, err := overlayDiffFiles(ctx, root, spec, parsed)
+	if err != nil {
+		return report, fmt.Errorf("structural diff: %w", err)
+	}
 	if len(files) > options.Top {
 		report.Truncations = append(report.Truncations, analyze.Truncation{
 			Field: "files", Shown: options.Top, Total: len(files), Reason: "file cap",
@@ -133,6 +152,16 @@ type diffResolution struct {
 	mode string
 	base string
 	head string
+}
+
+func validateDiffRev(rev string) error {
+	if rev == "" {
+		return nil
+	}
+	if strings.HasPrefix(rev, "-") || strings.ContainsFunc(rev, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
+		return fmt.Errorf("invalid revision %q", rev)
+	}
+	return nil
 }
 
 // diffSpec resolves the user-supplied revision selector.
@@ -169,13 +198,24 @@ type lineRange struct {
 func parseUnifiedDiff(out string) []fileDiff {
 	var files []fileDiff
 	var current *fileDiff
+	inHunk := false
 	for line := range strings.SplitSeq(out, "\n") {
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
 			files = append(files, fileDiff{status: DiffFileModified})
 			current = &files[len(files)-1]
 			current.oldPath, current.newPath = parseDiffGitPaths(strings.TrimPrefix(line, "diff --git "))
 		case current == nil:
+			continue
+		case strings.HasPrefix(line, "@@ "):
+			oldRange, newRange, ok := parseHunkHeader(line)
+			if ok {
+				inHunk = true
+				current.oldRanges = append(current.oldRanges, oldRange)
+				current.newRanges = append(current.newRanges, newRange)
+			}
+		case inHunk:
 			continue
 		case strings.HasPrefix(line, "new file mode"):
 			current.status = DiffFileAdded
@@ -192,12 +232,6 @@ func parseUnifiedDiff(out string) []fileDiff {
 			current.oldPath = diffHeaderPath(line[4:])
 		case strings.HasPrefix(line, "+++ "):
 			current.newPath = diffHeaderPath(line[4:])
-		case strings.HasPrefix(line, "@@ "):
-			oldRange, newRange, ok := parseHunkHeader(line)
-			if ok {
-				current.oldRanges = append(current.oldRanges, oldRange)
-				current.newRanges = append(current.newRanges, newRange)
-			}
 		}
 	}
 	return files
@@ -344,10 +378,22 @@ func parseCountSpec(spec string) (lineRange, bool) {
 }
 
 // overlayDiffFiles maps parsed hunks onto outlined symbols for both sides.
-func overlayDiffFiles(ctx context.Context, root string, spec diffResolution, files []fileDiff) ([]DiffFile, []string) {
+func overlayDiffFiles(ctx context.Context, root string, spec diffResolution, files []fileDiff) ([]DiffFile, []string, error) {
+	var rootFS *os.Root
+	if spec.mode == DiffModeWorktree {
+		var err error
+		rootFS, err = os.OpenRoot(root)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open repository root: %w", err)
+		}
+		defer func() { _ = rootFS.Close() }()
+	}
 	var notes []string
 	results := make([]DiffFile, 0, len(files))
 	for _, fd := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		path := fd.newPath
 		if path == "" {
 			path = fd.oldPath
@@ -360,8 +406,14 @@ func overlayDiffFiles(ctx context.Context, root string, spec diffResolution, fil
 			results = append(results, result)
 			continue
 		}
-		before, hasBefore := revisionContent(ctx, root, spec, fd, true, &notes, path)
-		after, hasAfter := revisionContent(ctx, root, spec, fd, false, &notes, path)
+		before, hasBefore, err := revisionContent(ctx, root, rootFS, spec, fd, true, &notes, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		after, hasAfter, err := revisionContent(ctx, root, rootFS, spec, fd, false, &notes, path)
+		if err != nil {
+			return nil, nil, err
+		}
 		if !hasBefore && !hasAfter {
 			results = append(results, result)
 			continue
@@ -373,21 +425,22 @@ func overlayDiffFiles(ctx context.Context, root string, spec diffResolution, fil
 	}
 	slices.SortFunc(results, func(a, b DiffFile) int { return strings.Compare(a.Path, b.Path) })
 	results, notes = detectCrossFileMoves(results, notes)
-	return results, notes
+	return results, notes, nil
 }
 
 // revisionContent reads one side's file content; before selects the base
 // side. Absent files return ok=false without a note; oversized or
 // unreadable content records one bounded note and returns ok=false.
-func revisionContent(ctx context.Context, root string, spec diffResolution, fd fileDiff, before bool, notes *[]string, displayPath string) ([]byte, bool) {
+func revisionContent(ctx context.Context, root string, rootFS *os.Root, spec diffResolution, fd fileDiff, before bool, notes *[]string, displayPath string) ([]byte, bool, error) {
 	if before && fd.status == DiffFileAdded {
-		return nil, false
+		return nil, false, nil
 	}
 	if !before && fd.status == DiffFileRemoved {
-		return nil, false
+		return nil, false, nil
 	}
 	if spec.mode == DiffModeWorktree && !before {
-		return readWorktreeFileBounded(filepath.Join(root, displayPath), displayPath, notes)
+		content, ok := readWorktreeFileBounded(rootFS, displayPath, notes)
+		return content, ok, nil
 	}
 	rev := spec.head
 	if before {
@@ -399,30 +452,45 @@ func revisionContent(ctx context.Context, root string, spec diffResolution, fd f
 	}
 	exists, err := revisionPathExists(ctx, root, rev, objectPath)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
 		*notes = append(*notes, fmt.Sprintf("%s: revision lookup failed: %v", displayPath, err))
-		return nil, false
+		return nil, false, nil
 	}
 	if !exists {
-		return nil, false
+		return nil, false, nil
 	}
-	out, err := readGitBounded(ctx, root, diffMaxFileBytes, "show", rev+":"+objectPath)
+	out, err := readGitBounded(ctx, root, diffMaxFileBytes, "show", "--end-of-options", rev+":"+objectPath)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
 		*notes = append(*notes, fmt.Sprintf("%s: revision read failed: %v", displayPath, err))
-		return nil, false
+		return nil, false, nil
 	}
-	return []byte(out), true
+	return []byte(out), true, nil
 }
 
 // readWorktreeFileBounded reads at most diffMaxFileBytes bytes of one
-// working-tree file so an oversized file is rejected without being fully
-// loaded into memory.
-func readWorktreeFileBounded(path, displayPath string, notes *[]string) ([]byte, bool) {
-	file, err := os.Open(path)
+// working-tree file inside rootFS so an oversized or escaping file is rejected.
+func readWorktreeFileBounded(rootFS *os.Root, displayPath string, notes *[]string) ([]byte, bool) {
+	rel := filepath.FromSlash(displayPath)
+	if !filepath.IsLocal(rel) {
+		*notes = append(*notes, fmt.Sprintf("%s: working-tree read rejected: path escapes repository root", displayPath))
+		return nil, false
+	}
+	file, err := rootFS.Open(rel)
 	if err != nil {
 		*notes = append(*notes, fmt.Sprintf("%s: working-tree read failed: %v", displayPath, err))
 		return nil, false
 	}
 	defer file.Close()
+	info, statErr := file.Stat()
+	if statErr != nil || !info.Mode().IsRegular() {
+		*notes = append(*notes, fmt.Sprintf("%s: working-tree read skipped: not a regular file", displayPath))
+		return nil, false
+	}
 	content, err := io.ReadAll(io.LimitReader(file, diffMaxFileBytes+1))
 	if err != nil {
 		*notes = append(*notes, fmt.Sprintf("%s: working-tree read failed: %v", displayPath, err))
@@ -438,7 +506,7 @@ func readWorktreeFileBounded(path, displayPath string, notes *[]string) ([]byte,
 // revisionPathExists reports whether path exists in rev using one
 // read-only ls-tree probe.
 func revisionPathExists(ctx context.Context, root, rev, path string) (bool, error) {
-	out, err := readGitBounded(ctx, root, 4096, "ls-tree", rev, "--", path)
+	out, err := readGitBounded(ctx, root, 4096, "ls-tree", "--end-of-options", rev, "--", path)
 	if err != nil {
 		return false, err
 	}

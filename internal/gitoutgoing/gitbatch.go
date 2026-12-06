@@ -27,15 +27,6 @@ type rawRecord struct {
 	path []byte
 }
 
-// rawLog streams one `git log --raw -z` query and returns commit records in
-// oldest-first order. It replaces one diff-tree process per commit with a
-// single repository query.
-func rawLog(root, revision string) ([]commitDiff, error) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return rawLogContext(ctx, root, revision, rules)
-}
 func rawLogContext(ctx context.Context, root, revision string, rules config.OutgoingGitRules) ([]commitDiff, error) {
 	cmd := commandFor(ctx, "log", "--reverse", "--no-color", "--no-decorate", "--no-abbrev",
 		"--format=%x00%H%x00", "--raw", "-z", "-m", "--root", "--no-renames",
@@ -107,20 +98,6 @@ type catFile struct {
 	reader      *bufio.Reader
 }
 
-// startCatFile launches `git cat-file <mode>` without --buffer so every
-// response is flushed immediately.
-func startCatFile(root, mode string) (*catFile, error) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	batch, err := startCatFileContext(ctx, root, mode, rules)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	childCancel := batch.cancel
-	batch.cancel = func() { childCancel(); cancel() }
-	return batch, nil
-}
 func startCatFileContext(ctx context.Context, root, mode string, rules config.OutgoingGitRules) (*catFile, error) {
 	childCtx, cancel := context.WithCancel(ctx)
 	cmd := commandFor(childCtx, "cat-file", mode)
@@ -232,18 +209,6 @@ func blobSizeFromHeader(oid, header string) (int64, bool) {
 	return size, true
 }
 
-// blobFormats samples each blob through one --batch process and returns the
-// executable format for blobs whose leading bytes identify one, replacing one
-// probe plus one read process per blob.
-func blobFormats(root string, oids []string) (map[string]string, error) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return blobFormatsContext(ctx, root, oids, rules)
-}
-func blobFormatsContext(ctx context.Context, root string, oids []string, rules config.OutgoingGitRules) (map[string]string, error) {
-	return blobFormatsExpectedContext(ctx, root, oids, rules, nil)
-}
 func blobFormatsExpectedContext(ctx context.Context, root string, oids []string, rules config.OutgoingGitRules, expected map[string]int64) (map[string]string, error) {
 	formats := make(map[string]string, len(oids))
 	if len(oids) == 0 {

@@ -92,7 +92,7 @@ type prepCandidateRejection struct {
 
 const prepAcceptedOutcome = "accepted"
 
-func runGeneratedPrep(ctx context.Context, input generatedPrepInput) (generatedPrepResult, error) {
+func runGeneratedPrep(ctx context.Context, input generatedPrepInput) (res generatedPrepResult, retErr error) {
 	branchBase, err := prepBranchBase(ctx, input.Dir, input.SourceHead, input.Options.Live)
 	if err != nil {
 		return generatedPrepResult{Final: input.Baseline}, err
@@ -104,7 +104,7 @@ func runGeneratedPrep(ctx context.Context, input generatedPrepInput) (generatedP
 	settled := false
 	defer func() {
 		if !settled {
-			_ = tx.RollbackUnlessSettled()
+			retErr = errors.Join(retErr, tx.RollbackUnlessSettled())
 		}
 	}()
 
@@ -115,8 +115,11 @@ func runGeneratedPrep(ctx context.Context, input generatedPrepInput) (generatedP
 	if err := state.settleBatch(ctx); err != nil {
 		return state.result, err
 	}
-	state.commitLive(ctx)
-	if input.Options.Live && state.result.Outcome != OutcomePlanned && state.result.Outcome != OutcomeCommit {
+	committed, commitErr := state.commitLive(ctx)
+	if commitErr != nil {
+		return state.result, commitErr
+	}
+	if input.Options.Live && committed {
 		tx.MarkSettled()
 		settled = true
 	}
@@ -232,6 +235,9 @@ func (s *generatedPrepState) runTarget(ctx context.Context, target PrepTarget, r
 		if rejected, rejectErr := s.rejectCandidate(rejection); rejectErr != nil {
 			return prepTargetRun{Err: rejectErr}
 		} else if rejected {
+			if restoreErr := s.restoreAccepted(ctx); restoreErr != nil {
+				return prepTargetRun{Err: restoreErr}
+			}
 			feedback = candidateFeedback(candidate.Result, s.current.TotalCoverage)
 			continue
 		}
@@ -296,14 +302,24 @@ func (s *generatedPrepState) exceedsFileLimit(changes []FileChange) bool {
 	return s.opts.MaxFiles > 0 && len(s.result.Files)+len(changes) > s.opts.MaxFiles
 }
 
-func (s *generatedPrepState) applyAndTest(ctx context.Context, target PrepTarget, changes []FileChange) prepCandidateRun {
+func (s *generatedPrepState) restoreAccepted(ctx context.Context) error {
 	if err := (GitVCS{Dir: s.dir}).ResetAttempt(ctx, s.branchBase); err != nil {
-		return prepCandidateRun{Err: err}
+		return err
 	}
-	if err := ApplyProposal(s.dir, s.accepted); err != nil {
+	if len(s.accepted) == 0 {
+		return nil
+	}
+	return ApplyProposal(s.dir, s.accepted)
+}
+
+func (s *generatedPrepState) applyAndTest(ctx context.Context, target PrepTarget, changes []FileChange) prepCandidateRun {
+	if err := s.restoreAccepted(ctx); err != nil {
 		return prepCandidateRun{Err: err}
 	}
 	if err := ApplyProposal(s.dir, changes); err != nil {
+		if restoreErr := s.restoreAccepted(ctx); restoreErr != nil {
+			return prepCandidateRun{Err: errors.Join(err, restoreErr)}
+		}
 		return prepCandidateRun{Feedback: fmt.Sprintf("previous generation could not be applied: %v", err)}
 	}
 	post, err := runPrepCandidateSuite(ctx, s.toolchain, s.dir, target, s.opts.BatchFullSuite)
@@ -355,6 +371,9 @@ func (s *generatedPrepState) settleBatch(ctx context.Context) error {
 	if !s.opts.BatchFullSuite || len(s.result.Files) == 0 {
 		return nil
 	}
+	if err := s.restoreAccepted(ctx); err != nil {
+		return fmt.Errorf("restore accepted tests before batch suite: %w", err)
+	}
 	post, err := s.toolchain.RunTests(ctx, s.dir)
 	if err != nil {
 		return fmt.Errorf("batch full suite: %w", err)
@@ -374,13 +393,18 @@ func (s *generatedPrepState) settleBatch(ctx context.Context) error {
 	return nil
 }
 
-func (s *generatedPrepState) commitLive(ctx context.Context) {
+func (s *generatedPrepState) commitLive(ctx context.Context) (bool, error) {
 	if len(s.result.Files) == 0 || !s.opts.Live || s.result.Outcome == OutcomePlanned {
-		return
+		return false, nil
+	}
+	if err := s.restoreAccepted(ctx); err != nil {
+		return false, fmt.Errorf("restore accepted tests before live commit: %w", err)
 	}
 	if err := (GitVCS{Dir: s.dir}).Commit(ctx, "pan improve prep"); err != nil {
 		s.result.Outcome, s.result.Reason = OutcomeCommit, fmt.Sprintf("commit generated tests: %v", err)
+		return false, nil
 	}
+	return true, nil
 }
 
 func (s *generatedPrepState) finish() {

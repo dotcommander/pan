@@ -1,15 +1,14 @@
 package repo
 
 import (
-	"os"
-	"path/filepath"
-
 	"golang.org/x/mod/modfile"
 )
 
+const maxGoModBytes = 1 << 20
+
 // ModulePath reads the Go module identity at root.
 func ModulePath(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	data, err := ReadFile(root, "go.mod", maxGoModBytes)
 	if err != nil {
 		return ""
 	}

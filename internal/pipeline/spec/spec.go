@@ -226,20 +226,6 @@ const (
 	stageKindChip     = "chip"
 )
 
-// Kind returns the discriminant string for this stage.
-func (s Stage) Kind() string {
-	switch {
-	case s.Fork != nil:
-		return stageKindFork
-	case s.Fanout != nil:
-		return stageKindFanout
-	case s.External != nil:
-		return stageKindExternal
-	default:
-		return stageKindChip
-	}
-}
-
 // IsChip reports whether this stage is a plain chip.
 func (s Stage) IsChip() bool { return s.Chip != nil }
 

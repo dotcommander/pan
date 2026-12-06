@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/lsp"
 )
 
@@ -53,19 +52,19 @@ func (a lspPositionArgs) Validate() error {
 	return nil
 }
 
-func (a lspPositionArgs) options(root, capability string) (app.LspQueryOptions, error) {
+func (a lspPositionArgs) options(root, capability string) (lsp.QueryRequest, error) {
 	file := lspSourcePath(root, a.File)
 	if column, err := strconv.Atoi(a.Selector); err == nil {
 		if column < 0 {
-			return app.LspQueryOptions{}, errors.New("column must not be negative")
+			return lsp.QueryRequest{}, errors.New("column must not be negative")
 		}
-		return app.LspQueryOptions{Capability: capability, File: file, Line: a.Line, Column: column}, nil
+		return lsp.QueryRequest{Capability: capability, File: file, Line: a.Line, Column: column}, nil
 	}
 	line, column, err := lsp.SourcePosition(file, a.Line, a.Selector)
 	if err != nil {
-		return app.LspQueryOptions{}, err
+		return lsp.QueryRequest{}, err
 	}
-	return app.LspQueryOptions{Capability: capability, File: file, Line: line, Column: column}, nil
+	return lsp.QueryRequest{Capability: capability, File: file, Line: line, Column: column}, nil
 }
 
 // lspSourcePath resolves relative files after parsing, against the selected
@@ -93,7 +92,7 @@ type ContextLspSymbolsCmd struct {
 }
 
 // runLspQuery executes one capability query and emits its typed result.
-func runLspQuery(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, opts app.LspQueryOptions) error {
+func runLspQuery(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, opts lsp.QueryRequest) error {
 	result, err := deps.App.LspQuery(ctx, root.Repo, opts)
 	if err != nil {
 		return err
@@ -130,5 +129,5 @@ func (c ContextLspHoverCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx c
 
 // Run executes `pan context lsp symbols`.
 func (c ContextLspSymbolsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	return runLspQuery(kctx, root, deps, ctx, app.LspQueryOptions{Capability: lsp.CapabilitySymbols, File: lspSourcePath(root.Repo, c.File)})
+	return runLspQuery(kctx, root, deps, ctx, lsp.QueryRequest{Capability: lsp.CapabilitySymbols, File: lspSourcePath(root.Repo, c.File)})
 }

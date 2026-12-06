@@ -1,8 +1,6 @@
 package codemap
 
 import (
-	"sort"
-
 	"github.com/dotcommander/pan/internal/analyze"
 )
 
@@ -19,15 +17,4 @@ func SymbolFamilies(symbols []analyze.Symbol) map[string]int {
 		out[kind]++
 	}
 	return out
-}
-
-// SortedSymbolFamilies provides deterministic family rows for text renderers.
-func SortedSymbolFamilies(symbols []analyze.Symbol) []string {
-	families := SymbolFamilies(symbols)
-	keys := make([]string, 0, len(families))
-	for key := range families {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }

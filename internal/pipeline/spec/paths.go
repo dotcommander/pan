@@ -16,23 +16,6 @@ import (
 	"github.com/dotcommander/pan/internal/repo"
 )
 
-// FindSourceRoot returns the nearest directory at or above specDir that
-// contains a go.mod file. Falls back to specDir when no go.mod is found.
-func FindSourceRoot(specDir string) string {
-	dir := specDir
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break // reached filesystem root
-		}
-		dir = parent
-	}
-	return specDir
-}
-
 // HasGlobMeta reports whether s contains filepath.Glob metacharacters.
 // Match set: '*', '?', '['. Escaped '[*]' etc. still counts as meta —
 // we rely on filepath.Glob's own escape handling (it returns a single-match
@@ -102,7 +85,9 @@ func ProjectName(dir string) string {
 func ProjectNameFrom(dir string, read func(string) ([]byte, error)) string {
 	if data, err := read(filepath.Join(dir, "go.mod")); err == nil {
 		if module := repo.ModulePathBytes(data); module != "" {
-			return path.Base(module)
+			if name := sanitizeProjectName(path.Base(module)); name != "" {
+				return name
+			}
 		}
 	}
 	// Try package.json: { "name": "..." }
@@ -111,7 +96,9 @@ func ProjectNameFrom(dir string, read func(string) ([]byte, error)) string {
 			Name string `json:"name"`
 		}
 		if json.Unmarshal(raw, &pkg) == nil && pkg.Name != "" {
-			return pkg.Name
+			if name := sanitizeProjectName(pkg.Name); name != "" {
+				return name
+			}
 		}
 	}
 	// Fallback: directory basename
@@ -121,18 +108,49 @@ func ProjectNameFrom(dir string, read func(string) ([]byte, error)) string {
 	return "myproject"
 }
 
-// ScanOutputPath returns the default output path for a freshly scanned
-// spec: <DataDir>/<project-name>.yaml. It ensures DataDir exists so a
-// caller can write the scan result directly.
-func ScanOutputPath(projectName string) (string, error) {
+func sanitizeProjectName(name string) string {
+	name = strings.TrimSpace(name)
+	name = strings.TrimPrefix(name, "@")
+	name = strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name)
+	name = strings.Trim(name, ". \t\r\n")
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "..") || strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return ""
+	}
+	return name
+}
+
+// SafeScanOutputPath returns <DataDir>/<project-name>.yaml without creating
+// directories, rejecting any projectName that would escape DataDir.
+func SafeScanOutputPath(projectName string) (string, error) {
+	if projectName == "" || projectName == "." || projectName == ".." ||
+		strings.ContainsAny(projectName, "/\\:") ||
+		strings.ContainsFunc(projectName, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", fmt.Errorf("invalid project name %q", projectName)
+	}
 	dd, err := DataDir()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dd, 0o750); err != nil {
+	out := filepath.Join(dd, projectName+".yaml")
+	rel, relErr := filepath.Rel(dd, out)
+	if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.ContainsRune(rel, filepath.Separator) {
+		return "", fmt.Errorf("project name %q escapes data dir", projectName)
+	}
+	return out, nil
+}
+
+// ScanOutputPath returns the default output path for a freshly scanned
+// spec: <DataDir>/<project-name>.yaml. It ensures DataDir exists so a
+// caller can write the scan result directly.
+func ScanOutputPath(projectName string) (string, error) {
+	out, err := SafeScanOutputPath(projectName)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 		return "", fmt.Errorf("create data dir: %w", err)
 	}
-	return filepath.Join(dd, projectName+".yaml"), nil
+	return out, nil
 }
 
 // Resolve turns a user-supplied spec argument into a filesystem path.

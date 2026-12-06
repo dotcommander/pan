@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,7 +27,7 @@ func loadPlans(set *collectionSet, plans []collectionPlan) (map[string]fileState
 			if err != nil {
 				absolute = file.path
 			}
-			data, err := os.ReadFile(absolute)
+			data, err := readSpecFileBounded(absolute)
 			if err != nil {
 				return nil, fmt.Errorf("read %s: %w", absolute, err)
 			}
@@ -130,7 +131,7 @@ func removeMissing(set *collectionSet, states map[string]fileState, wanted map[s
 
 func loadChanged(set *collectionSet, states map[string]fileState, wanted map[string]specRef) {
 	for path, ref := range wanted {
-		data, err := os.ReadFile(path)
+		data, err := readSpecFileBounded(path)
 		if err != nil {
 			if !states[path].readFailed {
 				set.markRefreshError(ref, err)
@@ -150,6 +151,30 @@ func loadChanged(set *collectionSet, states map[string]fileState, wanted map[str
 		}
 		states[path] = state
 	}
+}
+
+func readSpecFileBounded(path string) ([]byte, error) {
+	const maxSpecFileBytes = 8 << 20
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("spec %s is not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxSpecFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSpecFileBytes {
+		return nil, fmt.Errorf("spec %s exceeds %d bytes", path, maxSpecFileBytes)
+	}
+	return data, nil
 }
 
 func absolutePath(path string) string {

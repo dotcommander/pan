@@ -32,8 +32,17 @@ func Start(ctx context.Context, cmd *exec.Cmd) (*Process, error) {
 		return nil, err
 	}
 	p := &Process{cmd: cmd, done: make(chan struct{}), terminate: terminate, release: release}
-	// Wait is called exactly once; termination also closes inherited descendant pipes.
-	go func() { p.err = cmd.Wait(); _ = p.Stop(); p.release(); close(p.done) }()
+	// Wait is called exactly once; only signal the process group post-wait when
+	// inherited-pipe WaitDelay fired or ctx was cancelled, avoiding post-reap
+	// PGID kill after a clean exit.
+	go func() {
+		p.err = cmd.Wait()
+		if shouldStopAfterWait(p.err, ctx.Err()) {
+			_ = p.Stop()
+		}
+		p.release()
+		close(p.done)
+	}()
 	// This observer exits on completion or cancellation.
 	go func() {
 		select {
@@ -46,6 +55,10 @@ func Start(ctx context.Context, cmd *exec.Cmd) (*Process, error) {
 }
 func (p *Process) Stop() error { var err error; p.once.Do(func() { err = p.terminate() }); return err }
 func (p *Process) Wait() error { <-p.done; return p.err }
+
+func shouldStopAfterWait(waitErr, ctxErr error) bool {
+	return errors.Is(waitErr, exec.ErrWaitDelay) || ctxErr != nil
+}
 
 type Limits struct{ StdoutBytes, StderrBytes, CombinedBytes int }
 type Result struct {

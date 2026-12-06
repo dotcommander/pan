@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/dotcommander/pan/internal/ownedprocess"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ type providerCommand struct {
 }
 
 func runProviderCommand(ctx context.Context, input providerCommand) error {
-	cmd := &exec.Cmd{Path: input.path, Args: input.args, Dir: input.dir, Stdin: input.stdin}
+	cmd := &exec.Cmd{Path: input.path, Args: input.args, Dir: input.dir, Stdin: input.stdin, Env: ownedprocess.ScrubEnv(os.Environ())}
 	captured, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{StdoutBytes: input.stdout.limit, StderrBytes: input.stderr.limit})
 	_, _ = input.stdout.Write(captured.Stdout)
 	_, _ = input.stderr.Write(captured.Stderr)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dotcommander/pan/internal/ownedprocess"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -22,16 +23,19 @@ func (t Toolchain) RunPackage(ctx context.Context, dir, sourceFile string) (Test
 	if err != nil {
 		return TestResult{}, err
 	}
-	cmd := exec.CommandContext(ctx, cmdGo)
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, cmdGo)
 	cmd.Args = []string{cmdGo, goTestSubcommand, "-json", "-count=1", "-timeout", timeout.String(), "."}
 	cmd.Dir = pkg
-	captured, err := captureImproveCommand(ctx, cmd)
+	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
+	captured, err := captureImproveCommand(runCtx, cmd)
 	output := append(captured.Stdout, captured.Stderr...)
 	if captured.StderrTruncated {
 		output = append(output, []byte("\n[stderr truncated]\n")...)
 	}
-	if ctx.Err() != nil {
-		return TestResult{}, ctx.Err()
+	if runCtx.Err() != nil {
+		return TestResult{}, runCtx.Err()
 	}
 	if errors.Is(err, ownedprocess.ErrOutputLimit) {
 		return TestResult{}, err

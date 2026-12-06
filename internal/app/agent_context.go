@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/agent"
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/repo"
 	"github.com/dotcommander/pan/internal/review"
 )
 
@@ -171,12 +171,16 @@ func (a *AgentServeState) sourcesFresh(ctx context.Context) bool {
 	if err != nil || !agentSameStamps(a.stamps, stamps) {
 		return false
 	}
+	maxBytes := a.service.deps.Config.Normalized().MaxFileBytes
 	for path, fingerprint := range a.hashes {
-		full, err := agentSourcePath(a.root, path)
-		if err != nil {
+		if ctx.Err() != nil {
 			return false
 		}
-		contents, err := os.ReadFile(full)
+		limit := maxBytes
+		if stamp, ok := a.stamps[path]; ok && stamp.Size >= 0 && stamp.Size < limit {
+			limit = stamp.Size
+		}
+		contents, err := repo.ReadFile(a.root, path, limit)
 		if err != nil || agentContentFingerprint(contents) != fingerprint {
 			return false
 		}

@@ -75,7 +75,7 @@ func (c OutgoingScanCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx cont
 		if report.PathsTruncated {
 			return &ExitError{Code: ExitFailure, Err: errors.New("pre-push: BLOCKED: outgoing path evidence was truncated")}
 		}
-		if gitoutgoing.Emit(report.Findings, c.MaxBlobBytes, deps.Out) {
+		if gitoutgoing.Emit(report.Findings, c.MaxBlobBytes, deps.Err) {
 			return &ExitError{Code: ExitFailure, Err: errors.New("pre-push: BLOCKED: outgoing content policy failed")}
 		}
 		return nil

@@ -5,16 +5,6 @@ import (
 	"fmt"
 )
 
-// ProposeDeadCode builds the deterministic deletion proposal for root:
-// every unexported top-level declaration with zero lexical references
-// module-wide (tests included) is removed by AST surgery and reformatting.
-// An empty Changes set means no dead code was found — the caller records
-// the proposal outcome. Proposals are whole-file replacements; the
-// proposer never emits deletions or test-file edits.
-func ProposeDeadCode(root string, exclude []string) (*Proposal, error) {
-	return ProposeDeadCodeContext(context.Background(), root, exclude)
-}
-
 // ProposeDeadCodeContext derives detection and replacements from one capture.
 func ProposeDeadCodeContext(ctx context.Context, root string, exclude []string) (*Proposal, error) {
 	index, err := captureModule(ctx, root, exclude)

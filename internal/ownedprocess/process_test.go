@@ -85,3 +85,19 @@ func TestDescendantHoldingPipeIsBounded(t *testing.T) {
 		t.Fatalf("expected inherited pipe timeout: %v", err)
 	}
 }
+
+func TestShouldStopAfterWaitPolicy(t *testing.T) {
+	t.Parallel()
+	if shouldStopAfterWait(nil, nil) {
+		t.Fatal("clean exit must not trigger post-reap Stop")
+	}
+	if shouldStopAfterWait(errors.New("exit status 1"), nil) {
+		t.Fatal("normal nonzero exit without cancellation or WaitDelay must not trigger post-reap Stop")
+	}
+	if !shouldStopAfterWait(exec.ErrWaitDelay, nil) {
+		t.Fatal("WaitDelay must trigger Stop to clean up pipe-holding descendants")
+	}
+	if !shouldStopAfterWait(nil, context.Canceled) {
+		t.Fatal("cancelled context must trigger Stop")
+	}
+}

@@ -19,20 +19,30 @@ import (
 )
 
 // resetWorkDir removes one work directory and recreates it empty. The
-// directory always sits directly under the run's work root and its name is
-// sanitized, so removal stays contained.
-func resetWorkDir(workDir string) error {
-	if workDir == "" || workDir == "/" || workDir == "." || workDir == ".." {
+// directory must sit directly under workRoot so removal stays contained.
+func resetWorkDir(workRoot, workDir string) error {
+	if workRoot == "" || workDir == "" || workDir == "/" || workDir == "." || workDir == ".." {
 		return errors.New("work directory is required")
 	}
-	parent := filepath.Dir(workDir)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	absRoot, err := filepath.Abs(workRoot)
+	if err != nil {
+		return fmt.Errorf("resolve work root: %w", err)
+	}
+	absDir, err := filepath.Abs(workDir)
+	if err != nil {
+		return fmt.Errorf("resolve work directory: %w", err)
+	}
+	rel, err := filepath.Rel(absRoot, absDir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.ContainsRune(rel, filepath.Separator) {
+		return fmt.Errorf("work directory %q escapes work root %q", workDir, workRoot)
+	}
+	if err := os.MkdirAll(absRoot, 0o755); err != nil {
 		return fmt.Errorf("prepare work root: %w", err)
 	}
-	if err := os.RemoveAll(workDir); err != nil {
+	if err := os.RemoveAll(absDir); err != nil {
 		return fmt.Errorf("reset work directory: %w", err)
 	}
-	return os.Mkdir(workDir, 0o755)
+	return os.Mkdir(absDir, 0o755)
 }
 
 // extractArchive streams `git archive --format=tar <commit>` from the mirror
@@ -41,10 +51,13 @@ func resetWorkDir(workDir string) error {
 // partial content the caller should treat as a checkout failure, not an
 // environment error) and any error. The mirror itself is only read.
 func extractArchive(ctx context.Context, mirror, commit, dst string) (bool, error) {
+	if strings.HasPrefix(commit, "-") || strings.ContainsFunc(commit, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
+		return false, fmt.Errorf("invalid commit %q", commit)
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		return false, errors.New("git is not installed")
 	}
-	cmd := gitexec.Command(mirror, "archive", "--format=tar", commit)
+	cmd := gitexec.Command(mirror, "archive", "--format=tar", "--end-of-options", commit)
 	started := false
 	_, err := gitexec.Read(ctx, cmd, ownedprocess.Limits{StdoutBytes: int(maxArchiveBytes), StderrBytes: 4096}, func(stdout io.Reader) error {
 		started = true

@@ -30,12 +30,6 @@ func (s Service) improvePolicy() (config.ImproveRules, string, error) {
 	return rules, stateDir, nil
 }
 
-// ImproveRecommend recommends the next improvement task from lexical
-// dead-symbol evidence and the local run ledger. Read-only.
-func (s Service) ImproveRecommend(ctx context.Context, root string) (improve.RecommendReport, error) {
-	return s.ImproveRecommendWithConfig(ctx, root, improveconfig.Default(), "")
-}
-
 // ImproveRecommendWithConfig scopes history to the selected stable strategy
 // and preserves the optional Improve config in the generated command.
 func (s Service) ImproveRecommendWithConfig(ctx context.Context, root string, improveCfg improveconfig.Config, configPath string) (improve.RecommendReport, error) {
@@ -62,17 +56,6 @@ func (s Service) ImproveRecommendWithConfig(ctx context.Context, root string, im
 	})
 }
 
-// ImproveCensus measures the coverage census inside an isolated copy of
-// the target work tree. The target is never written.
-func (s Service) ImproveCensus(ctx context.Context, root string) (improve.CensusReport, error) {
-	return s.ImproveCensusWithTimeout(ctx, root, 0)
-}
-
-// ImproveCensusWithTimeout overrides the configured suite bound when positive.
-func (s Service) ImproveCensusWithTimeout(ctx context.Context, root string, timeout time.Duration) (improve.CensusReport, error) {
-	return s.ImproveCensusWithOptions(ctx, root, "", timeout)
-}
-
 // ImproveCensusWithOptions accepts an existing profile when supplied; this
 // preserves source census semantics without running a target suite.
 func (s Service) ImproveCensusWithOptions(ctx context.Context, root, coverProfile string, timeout time.Duration) (improve.CensusReport, error) {
@@ -89,12 +72,6 @@ func (s Service) ImproveCensusWithOptions(ctx context.Context, root, coverProfil
 		TestTimeout:  timeout,
 		Exclude:      s.improveExcludes(ctx, root),
 	})
-}
-
-// ImproveProbe builds and validates the deterministic proposal without
-// applying anything anywhere.
-func (s Service) ImproveProbe(ctx context.Context, root string) (improve.ProbeReport, error) {
-	return s.ImproveProbeWithProvider(ctx, root, "off", ImproveProviderOptions{})
 }
 
 // ImproveProbeWithProvider uses a configured provider only when explicitly
@@ -116,13 +93,6 @@ func (s Service) ImproveProbeWithProvider(ctx context.Context, root, trace strin
 		Proposer: proposer,
 		Trace:    trace,
 	})
-}
-
-// ImprovePrep runs one guarded test-prep planning run: preflight, green
-// baseline in an isolated copy, then a ranked worklist or an
-// already-sufficient verdict. Dry-run only.
-func (s Service) ImprovePrep(ctx context.Context, root string) (improve.PrepReport, error) {
-	return s.ImprovePrepWithOptions(ctx, root, false, ImprovePrepOptions{}, ImproveProviderOptions{})
 }
 
 // ImprovePrepOptions carries explicit command-level generation bounds.
@@ -220,18 +190,6 @@ func (s Service) ImprovePrepWithOptions(ctx context.Context, root string, live b
 	})
 }
 
-// ImproveRefactor runs the default guarded refactor dry-run in an isolated
-// copy. ImproveRefactorWithOptions is the explicit live settlement path.
-func (s Service) ImproveRefactor(ctx context.Context, root string) (improve.RefactorReport, error) {
-	return s.ImproveRefactorWithOptions(ctx, root, false)
-}
-
-// ImproveRefactorWithOptions runs a guarded refactor. Live settlement is an
-// explicit caller choice; the default command path remains reviewable dry-run.
-func (s Service) ImproveRefactorWithOptions(ctx context.Context, root string, live bool) (improve.RefactorReport, error) {
-	return s.ImproveRefactorWithPolicy(ctx, root, RefactorPolicy{Live: live}, ImproveProviderOptions{})
-}
-
 // RefactorPolicy holds caller-selected settlement and validation gates.
 type RefactorPolicy struct {
 	Live           bool
@@ -240,7 +198,6 @@ type RefactorPolicy struct {
 	MutationGate   bool
 	MutationFloor  float64
 	MutationRunner string
-	Staticcheck    bool
 }
 
 // ImproveRefactorWithPolicy applies explicit gate overrides. A mutation runner
@@ -273,7 +230,7 @@ func (s Service) ImproveRefactorWithPolicy(ctx context.Context, root string, pol
 		MutationGate:        policy.MutationGate,
 		MutationFloor:       policy.MutationFloor,
 		MutationRunner:      runner,
-		Staticcheck:         policy.Staticcheck || providerOpts.Config.Staticcheck,
+		Staticcheck:         providerOpts.Config.Staticcheck,
 		Exclude:             excludes,
 		Proposer:            proposer,
 		StrategyID:          providerOpts.StrategyID,

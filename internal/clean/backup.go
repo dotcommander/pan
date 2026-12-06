@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -60,7 +61,10 @@ func CreateBackup(root, archiveDir string, targets []string, now time.Time) (str
 		return "", 0, err
 	}
 	ts := now.Format("20060102-150405")
-	tarPath := uniquePath(filepath.Join(absArchive, backupPrefix+ts+".tar.gz"))
+	tarPath, err := uniquePath(filepath.Join(absArchive, backupPrefix+ts+".tar.gz"))
+	if err != nil {
+		return "", 0, err
+	}
 	relPath, err := writeBackupArchive(root, tarPath, existing)
 	if err != nil {
 		if relPath == "" {
@@ -96,7 +100,14 @@ func prepareArchiveDir(root, archiveDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("backup directory: %w", err)
 	}
-	info, statErr := os.Lstat(absArchive)
+	rootFS, rootErr := os.OpenRoot(root)
+	if rootErr != nil {
+		return "", fmt.Errorf("open scan root: %w", rootErr)
+	}
+	defer func() { _ = rootFS.Close() }()
+
+	rel := filepath.FromSlash(slashClean(archiveDir))
+	info, statErr := rootFS.Lstat(rel)
 	if statErr == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return "", fmt.Errorf("backup directory %q is a symlink", archiveDir)
@@ -104,7 +115,7 @@ func prepareArchiveDir(root, archiveDir string) (string, error) {
 	} else if !os.IsNotExist(statErr) {
 		return "", fmt.Errorf("inspect backup directory: %w", statErr)
 	}
-	if mkErr := os.MkdirAll(absArchive, dirPerm); mkErr != nil {
+	if mkErr := rootFS.MkdirAll(rel, dirPerm); mkErr != nil {
 		return "", fmt.Errorf("create backup directory: %w", mkErr)
 	}
 	return absArchive, nil
@@ -142,47 +153,68 @@ type backupWriter struct {
 	root   string
 }
 
-// addPath archives one target path, recursing into directories.
+// addPath archives one target path, recursing into directories inside rootFS
+// without following symlinks.
 func (w backupWriter) addPath(name string) error {
-	full, err := safeJoin(w.root, name)
-	if err != nil {
+	if _, err := safeJoin(w.root, name); err != nil {
 		return fmt.Errorf("backup target: %w", err)
 	}
-	return filepath.Walk(full, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return fmt.Errorf("read backup path %s: %w", name, err)
-		}
-		return w.writeEntry(name, p, info)
-	})
+	return w.walkEntry(name, filepath.FromSlash(slashClean(name)))
 }
 
-// writeEntry stores one walked path in the archive. Regular files
-// are opened through the root-scoped filesystem so a raced or symlinked
-// path can never pull outside-root content into the backup.
-func (w backupWriter) writeEntry(name, p string, info os.FileInfo) error {
-	rel, relErr := filepath.Rel(w.root, p)
-	if relErr != nil || rel == parentDir || strings.HasPrefix(rel, parentDir+string(filepath.Separator)) {
-		return fmt.Errorf("backup path %q is outside the scan root", name)
+func (w backupWriter) walkEntry(name, nativeRel string) error {
+	info, statErr := w.rootFS.Lstat(nativeRel)
+	if statErr != nil {
+		return fmt.Errorf("read backup path %s: %w", name, statErr)
 	}
+	if err := w.writeEntry(nativeRel, info); err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	dir, openErr := w.rootFS.Open(nativeRel)
+	if openErr != nil {
+		return fmt.Errorf("read backup path %s: %w", name, openErr)
+	}
+	names, readErr := dir.Readdirnames(-1)
+	closeErr := dir.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return fmt.Errorf("read backup path %s: %w", name, err)
+	}
+	sort.Strings(names)
+	for _, child := range names {
+		if err := w.walkEntry(name, filepath.Join(nativeRel, child)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeEntry stores one walked path in the archive. Regular files and symlinks
+// are read through the root-scoped filesystem so a raced or symlinked
+// path can never pull outside-root content into the backup.
+func (w backupWriter) writeEntry(rel string, info os.FileInfo) error {
+	slash := filepath.ToSlash(rel)
 	header, headerErr := tar.FileInfoHeader(info, "")
 	if headerErr != nil {
-		return fmt.Errorf("archive %s: %w", p, headerErr)
+		return fmt.Errorf("archive %s: %w", slash, headerErr)
 	}
-	header.Name = filepath.ToSlash(rel)
+	header.Name = slash
 	if info.Mode()&os.ModeSymlink != 0 {
-		link, linkErr := os.Readlink(p)
+		link, linkErr := w.rootFS.Readlink(rel)
 		if linkErr != nil {
-			return fmt.Errorf("read backup symlink %s: %w", p, linkErr)
+			return fmt.Errorf("read backup symlink %s: %w", slash, linkErr)
 		}
 		header.Linkname = link
 	}
 	if writeErr := w.tw.WriteHeader(header); writeErr != nil {
-		return fmt.Errorf("write backup header %s: %w", p, writeErr)
+		return fmt.Errorf("write backup header %s: %w", slash, writeErr)
 	}
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	return w.copyFile(rel, p)
+	return w.copyFile(rel, slash)
 }
 
 // copyFile streams one regular file into the archive.
@@ -203,20 +235,44 @@ func (w backupWriter) copyFile(rel, display string) error {
 }
 
 // uniquePath returns path when free, otherwise inserts -1, -2, ... before
-// the extension until a free name is found.
-func uniquePath(p string) string {
-	if _, err := os.Lstat(p); os.IsNotExist(err) {
-		return p
+// the extension until a free name is found. Compound archive/manifest suffixes
+// (.tar.gz, .manifest.json) are preserved as a single extension.
+func uniquePath(p string) (string, error) {
+	return uniquePathWithStat(p, os.Lstat)
+}
+
+func uniquePathInRoot(rootFS *os.Root, rel string) (string, error) {
+	return uniquePathWithStat(rel, rootFS.Lstat)
+}
+
+func uniquePathWithStat(p string, lstat func(string) (os.FileInfo, error)) (string, error) {
+	if _, err := lstat(p); err != nil {
+		if os.IsNotExist(err) {
+			return p, nil
+		}
+		return "", fmt.Errorf("inspect path %q: %w", p, err)
 	}
-	ext := filepath.Ext(p)
-	stem := strings.TrimSuffix(p, ext)
+	stem, ext := splitCompoundExt(p)
 	for i := 1; i < 1000; i++ {
 		candidate := fmt.Sprintf("%s-%d%s", stem, i, ext)
-		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
-			return candidate
+		if _, err := lstat(candidate); err != nil {
+			if os.IsNotExist(err) {
+				return candidate, nil
+			}
+			return "", fmt.Errorf("inspect path %q: %w", candidate, err)
 		}
 	}
-	return p
+	return "", fmt.Errorf("exhausted unique path slots for %q", p)
+}
+
+func splitCompoundExt(p string) (stem, ext string) {
+	for _, compound := range []string{".tar.gz", ".manifest.json"} {
+		if strings.HasSuffix(p, compound) {
+			return strings.TrimSuffix(p, compound), compound
+		}
+	}
+	ext = filepath.Ext(p)
+	return strings.TrimSuffix(p, ext), ext
 }
 
 // Archive seams are per call so failure fixtures do not mutate shared state.

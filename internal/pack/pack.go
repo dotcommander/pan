@@ -149,17 +149,14 @@ func Build(ctx context.Context, input io.Reader, limits Limits) ([]byte, error) 
 		}
 		doc.Files = append(doc.Files, File{Path: path, Content: &content})
 	}
-	output, err := render(doc)
+	output, err := render(doc, l.OutputBytes)
 	if err != nil {
 		return nil, err
-	}
-	if int64(len(output))+1 > l.OutputBytes {
-		return nil, fmt.Errorf("pack output exceeds byte limit %d", l.OutputBytes)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return append(output, '\n'), nil
+	return output, nil
 }
 
 type contextReader struct {

@@ -47,7 +47,9 @@ func loadGitInfo(ctx context.Context, root string) gitInfo {
 		return info
 	}
 	if strings.TrimSpace(inside) != "true" {
-		return info // inside .git itself: treat as plain directory
+		info.available = false
+		info.cause = "inside git directory or bare repository"
+		return info
 	}
 	info.insideRepo = true
 

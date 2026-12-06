@@ -26,7 +26,13 @@ func prepare(cmd *exec.Cmd) {
 			cmd.Args = []string{cmd.Path}
 		}
 		if len(cmd.Args) < 2 || cmd.Args[1] != "--no-optional-locks" {
-			cmd.Args = append(cmd.Args[:1:1], append([]string{"--no-optional-locks"}, cmd.Args[1:]...)...)
+			safeFlags := []string{
+				"--no-optional-locks",
+				"-c", "core.fsmonitor=false",
+				"-c", "core.hooksPath=" + os.DevNull,
+				"-c", "protocol.ext.allow=never",
+			}
+			cmd.Args = append(cmd.Args[:1:1], append(safeFlags, cmd.Args[1:]...)...)
 		}
 	}
 	env := cmd.Env

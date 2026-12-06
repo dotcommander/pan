@@ -20,14 +20,6 @@ import (
 	"github.com/dotcommander/pan/internal/pipeline/spec"
 )
 
-// ResolveCommandHelp returns the target's command surface and a provenance token
-// for the requested mode. "execute" is the only mode that compiles and runs the
-// target binary (go run <target> --help); "off" and "static" never execute
-// target code.
-func ResolveCommandHelp(ctx context.Context, mode, root string) ([]Command, string, error) {
-	return ResolveCommandHelpWithOptions(ctx, mode, root, config.CommandHelpRules{})
-}
-
 func ResolveCommandHelpWithOptions(ctx context.Context, mode, root string, rules config.CommandHelpRules) ([]Command, string, error) {
 	rules = rules.Normalized()
 	switch mode {
@@ -112,9 +104,6 @@ func refreshSpecAt(root, output string, current *spec.Spec, staleAfter time.Dura
 	return RefreshResult{Path: output, Refreshed: true, Reason: reason}, nil
 }
 
-func collectProjectCommandHelp(ctx context.Context, root string) ([]Command, error) {
-	return collectProjectCommandHelpOptions(ctx, root, config.CommandHelpRules{})
-}
 func collectProjectCommandHelpOptions(ctx context.Context, root string, rules config.CommandHelpRules) ([]Command, error) {
 	rules = rules.Normalized()
 	if rules.Timeout < 0 || rules.InvocationTimeout < 0 || rules.MaxDepth < 0 || rules.MaxInvocations < 0 || rules.MaxOutputBytes < 0 || rules.MaxTotalOutputBytes < 0 {
@@ -260,10 +249,6 @@ func rootHasMainPackage(root string) bool {
 	return false
 }
 
-func runProjectCommandHelp(ctx context.Context, root, entry string, args []string) (string, error) {
-	rules := config.Default().CommandHelp
-	return runProjectCommandHelpOptions(ctx, root, entry, args, rules.InvocationTimeout, rules.MaxOutputBytes)
-}
 func runProjectCommandHelpOptions(ctx context.Context, root, entry string, args []string, timeout time.Duration, limit int) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -294,12 +279,6 @@ func runProjectCommandHelpOptions(ctx context.Context, root, entry string, args 
 		return "", fmt.Errorf("go %s: %w\n%s", strings.Join(cmdArgs, " "), err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
-}
-
-func combinedOutputContext(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
-	rules := config.Default().CommandHelp
-	result, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{CombinedBytes: rules.MaxOutputBytes})
-	return append(result.Stdout, result.Stderr...), err
 }
 
 func goHelpEnv() []string { return commandHelpEnvironment(os.Environ(), runtime.GOOS) }

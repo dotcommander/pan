@@ -10,6 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const maxSpecBytes = 8 << 20
+
 // Load reads and parses a spec file at path.
 func Load(path string) (*Spec, error) {
 	f, err := os.Open(path)
@@ -17,14 +19,25 @@ func Load(path string) (*Spec, error) {
 		return nil, fmt.Errorf("read spec %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
+	info, statErr := f.Stat()
+	if statErr != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("read spec %s: not a regular file", path)
+	}
 	return LoadReader(path, f)
 }
 
 // LoadReader parses a spec from r while retaining sourceName in diagnostics.
 // It is the stdin-capable counterpart to Load.
 func LoadReader(sourceName string, r io.Reader) (*Spec, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxSpecBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read spec %s: %w", sourceName, err)
+	}
+	if len(data) > maxSpecBytes {
+		return nil, fmt.Errorf("parse spec %s: spec exceeds %d bytes", sourceName, maxSpecBytes)
+	}
 	var s Spec
-	decoder := yaml.NewDecoder(r)
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&s); err != nil {
 		return nil, fmt.Errorf("parse spec %s: %w", sourceName, err)

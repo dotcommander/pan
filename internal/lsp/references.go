@@ -13,17 +13,6 @@ type ReferenceResult struct {
 	TestOnly bool
 }
 
-// References resolves identifier references using a single owned session.
-func (s *Service) References(ctx context.Context, root, file string, line int, identifier string) (ReferenceResult, error) {
-	var result ReferenceResult
-	err := s.WithSession(ctx, root, nil, func(session *Session) error {
-		var err error
-		result, err = session.References(ctx, file, line, identifier)
-		return err
-	})
-	return result, err
-}
-
 // References resolves positions from the same document bytes used for didOpen.
 func (s *Session) References(ctx context.Context, file string, line int, identifier string) (ReferenceResult, error) {
 	absFile, err := filepath.Abs(file)

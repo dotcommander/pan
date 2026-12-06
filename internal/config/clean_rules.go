@@ -68,6 +68,14 @@ func (r CleanRules) validate() error {
 	if cleaned := path.Clean(filepath.ToSlash(r.ArchiveDir)); cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return fmt.Errorf("config: clean.archive_dir %q must stay inside the repository root", r.ArchiveDir)
 	}
+	if r.IgnoreFile != "" {
+		if filepath.IsAbs(r.IgnoreFile) {
+			return errors.New("config: clean.ignore_file must be relative to the repository root")
+		}
+		if cleaned := path.Clean(filepath.ToSlash(r.IgnoreFile)); cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+			return fmt.Errorf("config: clean.ignore_file %q must stay inside the repository root", r.IgnoreFile)
+		}
+	}
 	for i, expected := range r.CompletenessExpected {
 		if len(expected.Names) == 0 {
 			return fmt.Errorf("config: clean.completeness_expected[%d].names must not be empty", i)

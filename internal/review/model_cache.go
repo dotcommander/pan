@@ -5,17 +5,23 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
+	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
+const maxModelCacheBytes = 8 << 20
+
 type modelScoreCache struct {
 	sync.Mutex
 	entries map[string]cachedModelScore
+	dirty   map[string]cachedModelScore
 }
 
 func resolveModelCacheDir(o ModelOptions) (ModelOptions, error) {
@@ -50,45 +56,119 @@ func loadModelScore(o ModelOptions, cache *modelScoreCache, row ReadItem) (cache
 	score, ok := cache.entries[cacheKey(o, row)]
 	return score, ok && score.Score >= minModelScore && score.Score <= maxModelScore
 }
+
 func storeModelScore(o ModelOptions, cache *modelScoreCache, key string, score cachedModelScore) {
 	if o.NoCache {
 		return
 	}
+	score.CachedAt = time.Now().UnixNano()
 	cache.Lock()
 	defer cache.Unlock()
-	if len(cache.entries) < modelCacheLimit {
-		cache.entries[key] = score
+	if cache.entries == nil {
+		cache.entries = map[string]cachedModelScore{}
+	}
+	if cache.dirty == nil {
+		cache.dirty = map[string]cachedModelScore{}
+	}
+	cache.entries[key] = score
+	cache.dirty[key] = score
+	evictModelCache(cache.entries, modelCacheLimit)
+}
+
+func evictModelCache(entries map[string]cachedModelScore, limit int) {
+	if limit <= 0 || len(entries) <= limit {
+		return
+	}
+	type item struct {
+		key      string
+		cachedAt int64
+	}
+	ordered := make([]item, 0, len(entries))
+	for k, v := range entries {
+		ordered = append(ordered, item{key: k, cachedAt: v.CachedAt})
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].cachedAt != ordered[j].cachedAt {
+			return ordered[i].cachedAt < ordered[j].cachedAt
+		}
+		return ordered[i].key < ordered[j].key
+	})
+	excess := len(entries) - limit
+	for i := 0; i < excess; i++ {
+		delete(entries, ordered[i].key)
 	}
 }
+
 func cachePath(o ModelOptions) string { return filepath.Join(o.CacheDir, "verdicts-v2.json") }
-func loadDiskCache(o ModelOptions, cache *modelScoreCache) {
-	data, err := os.ReadFile(cachePath(o))
-	if err != nil || len(data) > 8<<20 {
-		return
+
+func readCacheEntries(path string) map[string]cachedModelScore {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxModelCacheBytes+1))
+	if err != nil || len(data) > maxModelCacheBytes {
+		return nil
 	}
 	entries := map[string]cachedModelScore{}
 	if json.Unmarshal(data, &entries) != nil {
+		return nil
+	}
+	return entries
+}
+
+func loadDiskCache(o ModelOptions, cache *modelScoreCache) {
+	entries := readCacheEntries(cachePath(o))
+	if entries == nil {
 		return
 	}
+	evictModelCache(entries, modelCacheLimit)
 	cache.Lock()
 	defer cache.Unlock()
 	for key, value := range entries {
-		if len(cache.entries) < modelCacheLimit {
-			cache.entries[key] = value
-		}
+		cache.entries[key] = value
 	}
+	evictModelCache(cache.entries, modelCacheLimit)
 }
-func persistDiskCache(o ModelOptions, cache *modelScoreCache) {
+
+func persistDiskCache(o ModelOptions, cache *modelScoreCache) error {
 	cache.Lock()
-	data, err := json.Marshal(cache.entries)
+	if len(cache.dirty) == 0 {
+		cache.Unlock()
+		return nil
+	}
+	dirty := make(map[string]cachedModelScore, len(cache.dirty))
+	for k, v := range cache.dirty {
+		dirty[k] = v
+	}
 	cache.Unlock()
-	if err != nil || len(data) > 8<<20 {
-		return
+
+	if err := os.MkdirAll(o.CacheDir, 0o700); err != nil {
+		return fmt.Errorf("create model cache dir: %w", err)
 	}
-	if os.MkdirAll(o.CacheDir, 0o700) != nil {
-		return
-	}
-	_ = atomicfile.Write(cachePath(o), data, 0o600)
+	lockPath := filepath.Join(o.CacheDir, "verdicts-v2.lock")
+	return withModelCacheLock(lockPath, func() error {
+		merged := readCacheEntries(cachePath(o))
+		if merged == nil {
+			merged = make(map[string]cachedModelScore, len(dirty))
+		}
+		for k, v := range dirty {
+			merged[k] = v
+		}
+		evictModelCache(merged, modelCacheLimit)
+		data, err := json.Marshal(merged)
+		if err != nil {
+			return fmt.Errorf("encode model cache: %w", err)
+		}
+		if len(data) > maxModelCacheBytes {
+			return fmt.Errorf("model cache exceeds %d bytes", maxModelCacheBytes)
+		}
+		if err := atomicfile.Write(cachePath(o), data, 0o600); err != nil {
+			return fmt.Errorf("write model cache: %w", err)
+		}
+		return nil
+	})
 }
 
 // CapturedContentHashes binds model cache reuse to the bytes admitted by the

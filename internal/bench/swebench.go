@@ -52,6 +52,12 @@ func (i Instance) validate() error {
 	if strings.ContainsAny(i.ID, `/\`) {
 		return errors.New("instance_id must not contain path separators")
 	}
+	if sanitized := sanitizeInstanceID(i.ID); sanitized == "" || sanitized == "." || sanitized == ".." {
+		return fmt.Errorf("instance_id %q must name a child directory", i.ID)
+	}
+	if strings.HasPrefix(i.BaseCommit, "-") || strings.ContainsFunc(i.BaseCommit, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
+		return fmt.Errorf("base_commit %q is invalid", i.BaseCommit)
+	}
 	if _, _, ok := splitRepo(i.Repo); !ok {
 		return fmt.Errorf("repo %q must be org/name", i.Repo)
 	}

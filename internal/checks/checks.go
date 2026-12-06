@@ -209,8 +209,5 @@ func resolveTarget(root, target string) (resolvedRoot, resolvedTarget, display s
 		return "", "", "", nil, fmt.Errorf("stat check target: %w", err)
 	}
 	display = filepath.ToSlash(rel)
-	if display == "." {
-		display = "."
-	}
 	return resolvedRoot, resolvedTarget, display, info, nil
 }

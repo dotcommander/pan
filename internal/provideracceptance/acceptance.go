@@ -3,7 +3,6 @@
 package provideracceptance
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	improveconfig "github.com/dotcommander/pan/internal/improve/config"
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 const Schema = "pan.provider-acceptance/v1"
@@ -388,10 +388,8 @@ func VerifyReceipt(ctx context.Context, path string, o Options) error {
 
 func execute(ctx context.Context, binary string, args []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	res, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{StdoutBytes: 8 << 20, StderrBytes: 1 << 20})
+	return res.Stdout, res.Stderr, err
 }
 
 func writeReceipt(dir string, started time.Time, receipt Receipt) error {
@@ -480,11 +478,11 @@ func gitState(ctx context.Context, repo string) (string, string, error) {
 func commandOutput(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	output, err := cmd.Output()
+	res, err := ownedprocess.Run(ctx, cmd, ownedprocess.Limits{StdoutBytes: 8 << 20, StderrBytes: 256 << 10})
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}
-	return output, nil
+	return res.Stdout, nil
 }
 
 var secretPattern = regexp.MustCompile(`(?i)(api[_-]?key|authorization|token|secret|password)(\s*[:=]\s*)[^\s,;]+`)

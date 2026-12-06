@@ -39,11 +39,6 @@ type Report struct {
 	Blocked        bool           `json:"blocked"`
 }
 
-// scan examines every change record in the revision through one git log
-// stream, one --batch-check size pass, and one --batch sample pass.
-func scan(root, revision string, maxBlobBytes int64) (Report, error) {
-	return Inspect(revision, root, maxBlobBytes)
-}
 func scanContext(ctx context.Context, root, revision string, maxBlobBytes int64, rules config.OutgoingGitRules) (Report, error) {
 	report := Report{Revision: revision, MaxBlobBytes: maxBlobBytes, Paths: []PathEvidence{}, Findings: []Finding{}}
 	commits, err := rawLogContext(ctx, root, revision, rules)

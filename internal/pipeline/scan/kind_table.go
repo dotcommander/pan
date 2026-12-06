@@ -2,9 +2,11 @@ package scan
 
 import (
 	_ "embed"
+	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/dotcommander/pan/internal/pipeline/spec"
 	"gopkg.in/yaml.v3"
 )
 
@@ -46,26 +48,26 @@ func loadKindTable() []kindRow {
 	// "spec" → "Custom" row at the top of their YAML.
 	var rows []kindRow
 	if path, ok := userKindTablePath(); ok {
-		if data, err := os.ReadFile(path); err == nil {
+		if data, err := readBoundedOverride(path); err == nil {
 			var overrides kindTableFile
-			if err := yaml.Unmarshal(data, &overrides); err == nil {
+			if err := yaml.Unmarshal(data, &overrides); err != nil {
+				fmt.Fprintf(os.Stderr, "pan: ignore malformed %s: %v\n", path, err)
+			} else {
 				rows = append(rows, overrides.Kinds...)
 			}
+		} else if !os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "pan: ignore unreadable %s: %v\n", path, err)
 		}
 	}
 	rows = append(rows, defaults.Kinds...)
 	return rows
 }
 
-// userKindTablePath returns the user-override path (XDG-aware) and whether
-// a HOME-like directory could be resolved.
+// userKindTablePath returns the user-override path under spec.UserDir().
 func userKindTablePath() (string, bool) {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "pan", "kind_table.yaml"), true
-	}
-	home, err := os.UserHomeDir()
+	dir, err := spec.UserDir()
 	if err != nil {
 		return "", false
 	}
-	return filepath.Join(home, ".config", "pan", "kind_table.yaml"), true
+	return filepath.Join(dir, "kind_table.yaml"), true
 }

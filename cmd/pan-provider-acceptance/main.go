@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/dotcommander/pan/internal/provideracceptance"
 )
@@ -23,7 +25,8 @@ func main() {
 	flag.StringVar(&receipt, "verify-receipt", "", "verify an existing receipt")
 	flag.BoolVar(&o.Live, "live-provider", false, "run provider-backed fixture probes (network and provider credentials required)")
 	flag.Parse()
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if receipt != "" {
 		if err := provideracceptance.VerifyReceipt(ctx, receipt, o); err != nil {
 			fmt.Fprintln(os.Stderr, err)

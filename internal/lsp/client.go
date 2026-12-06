@@ -77,6 +77,7 @@ func StartWithOptions(ctx context.Context, command string, options TransportOpti
 	cmd := &exec.Cmd{
 		Path:   resolved,
 		Args:   append([]string{command}, args...),
+		Env:    ownedprocess.ScrubEnv(os.Environ()),
 		Stderr: io.Discard,
 	}
 	stdinRead, stdin, err := os.Pipe()
@@ -153,7 +154,11 @@ func newClient(ctx context.Context, reader *bufio.Reader, writer io.Writer, clos
 }
 
 func (c *Client) closeTransport() {
-	c.transportOnce.Do(func() { _ = c.closer.Close() })
+	c.transportOnce.Do(func() {
+		if c.closer != nil {
+			_ = c.closer.Close()
+		}
+	})
 }
 
 // Initialize performs the initialize/initialized handshake for one

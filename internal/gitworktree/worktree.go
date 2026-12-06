@@ -326,7 +326,7 @@ func (i inspector) nameOnly(path, diffRange string, maxItems int) ([]string, boo
 		return []string{}, false, ""
 	}
 	args := append([]string{"diff"}, StableDiffOptions...)
-	args = append(args, "--name-only", "-z", diffRange, "--")
+	args = append(args, "--name-only", "-z", "--end-of-options", diffRange, "--")
 	result := i.runGit(path, args...)
 	if result.Code != 0 {
 		return []string{}, false, orUnknown(result.Stderr, "committed-range diff failed")
@@ -581,7 +581,7 @@ func (i inspector) secretFindings(root, diffRange string, untracked []string, ma
 		commands = append(commands, struct {
 			source string
 			args   []string
-		}{"committed-range", append(append([]string{"diff"}, StableDiffOptions...), "--unified=0", "--no-color", diffRange)})
+		}{"committed-range", append(append([]string{"diff"}, StableDiffOptions...), "--unified=0", "--no-color", "--end-of-options", diffRange, "--")})
 	}
 	for _, command := range commands {
 		result := i.runGit(root, command.args...)

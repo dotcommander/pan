@@ -32,6 +32,11 @@ func (s Service) PipelineImpact(ctx context.Context, target, specArg, repoRoot s
 	}
 	if loaded != nil {
 		sourceRoot = spec.ProjectRootForSpec(loaded, resolvedSpecPath, repoRoot)
+		if specArg == "" && repoRoot != "" {
+			if err := ensureContainedRoot(repoRoot, sourceRoot); err != nil {
+				return ImpactResult{}, err
+			}
+		}
 	}
 	index := ranking.NewGo(sourceRoot, ranking.GoConfig{})
 	if err := index.Build(ctx); err != nil {
@@ -72,12 +77,11 @@ func (s Service) impactSpec(specArg, repoRoot string) (*spec.Spec, string, error
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, "", fmt.Errorf("inspect impact spec %s: %w", candidate, err)
 	}
-	if repoRoot == "" {
-		dataDir, err := spec.DataDir()
+	if specArg == "" {
+		cached, err := spec.SafeScanOutputPath(spec.ProjectName(root))
 		if err != nil {
-			return nil, "", fmt.Errorf("resolve impact spec directory: %w", err)
+			return nil, "", fmt.Errorf("resolve impact spec path: %w", err)
 		}
-		cached := filepath.Join(dataDir, spec.ProjectName(root)+".yaml")
 		if _, statErr := os.Stat(cached); statErr == nil {
 			loaded, path, loadErr := loadPipelineSpec(cached)
 			return loaded, path, loadErr
@@ -86,4 +90,26 @@ func (s Service) impactSpec(specArg, repoRoot string) (*spec.Spec, string, error
 		}
 	}
 	return nil, candidate, nil
+}
+
+func ensureContainedRoot(repoRoot, sourceRoot string) error {
+	absRepo, err := filepath.Abs(repoRoot)
+	if err != nil {
+		return fmt.Errorf("resolve repository root: %w", err)
+	}
+	absSource, err := filepath.Abs(sourceRoot)
+	if err != nil {
+		return fmt.Errorf("resolve spec root: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(absRepo); err == nil {
+		absRepo = resolved
+	}
+	if resolved, err := filepath.EvalSymlinks(absSource); err == nil {
+		absSource = resolved
+	}
+	rel, err := filepath.Rel(absRepo, absSource)
+	if err != nil || rel == ".." || (len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)) {
+		return fmt.Errorf("auto-discovered pan.yaml root %q escapes repository %q", sourceRoot, repoRoot)
+	}
+	return nil
 }

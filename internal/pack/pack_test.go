@@ -178,3 +178,27 @@ func TestPackMetadataAndDeepBody(t *testing.T) {
 		t.Fatal("omissions not declared")
 	}
 }
+
+func TestBuildRejectsExpandedOutputBeforeFullAllocation(t *testing.T) {
+	t.Parallel()
+	// '<' expands 6x (\u003c) in Go's default HTML-escaping JSON encoder.
+	raw := envelope(t, map[string]string{"expand.txt": strings.Repeat("<", 1<<16)})
+	_, err := Build(context.Background(), bytes.NewReader(raw), Limits{OutputBytes: 64 << 10})
+	if err == nil || !strings.Contains(err.Error(), "pack output exceeds byte limit") {
+		t.Fatalf("Build err = %v, want output byte limit error", err)
+	}
+}
+
+func TestBuildPrefersSharedWhenInlineExceedsOutputLimit(t *testing.T) {
+	t.Parallel()
+	sharedBody := strings.Repeat("a", 8192)
+	raw := envelope(t, map[string]string{
+		"a.txt": sharedBody,
+		"b.txt": sharedBody,
+		"c.txt": sharedBody,
+	})
+	doc, out := buildDocument(t, raw, Limits{OutputBytes: 12000})
+	if len(doc.Shared) != 1 || len(out) > 12000 {
+		t.Fatalf("shared=%d outLen=%d", len(doc.Shared), len(out))
+	}
+}

@@ -52,17 +52,24 @@ func isWorktreeRegistered(ctx context.Context, repo, dir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	cleanDir := filepath.Clean(dir)
+	cleanDir := canonicalWorktreePath(dir)
 	records := strings.Split(out, "\x00")
 	for _, rec := range records {
 		for _, line := range strings.Split(rec, "\n") {
 			if strings.HasPrefix(line, "worktree ") {
 				wtPath := strings.TrimPrefix(line, "worktree ")
-				if filepath.Clean(wtPath) == cleanDir {
+				if canonicalWorktreePath(wtPath) == cleanDir {
 					return true, nil
 				}
 			}
 		}
 	}
 	return false, nil
+}
+
+func canonicalWorktreePath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
 }

@@ -18,8 +18,6 @@ func weightsFor(rule string) (ruleWeights, bool) {
 		return ruleWeights{0, 10, 20}, true
 	case RuleGenerated:
 		return ruleWeights{15, 15, 15}, true
-	case RuleScratch:
-		return ruleWeights{20, 20, 20}, true
 	case RuleTodoOnly:
 		return ruleWeights{20, 20, 20}, true
 	case RuleLogDump:

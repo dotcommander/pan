@@ -195,11 +195,6 @@ func readAnswerWithOptions(reader io.Reader, options TransportOptions) ([]byte, 
 	return body, nil
 }
 
-func readLine(reader io.Reader) (string, error) {
-	line, _, err := readHeaderLine(reader, TransportOptions{}.normalized().MaxHeaderLineBytes)
-	return line, err
-}
-
 // The cap includes CR/LF delimiters and is checked before every append.
 func readHeaderLine(reader io.Reader, limit int) (string, int, error) {
 	var builder strings.Builder

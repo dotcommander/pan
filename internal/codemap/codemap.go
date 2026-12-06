@@ -212,7 +212,7 @@ func kindSummary(symbols []analyze.Symbol) string {
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
 		if counts[key] == 1 {
-			parts = append(parts, fmt.Sprintf("1 %s", singularKind(key)))
+			parts = append(parts, fmt.Sprintf("1 %s", key))
 			continue
 		}
 		parts = append(parts, fmt.Sprintf("%d %ss", counts[key], key))
@@ -228,14 +228,6 @@ const (
 	keywordType = "type"
 	kindMethod  = "method"
 )
-
-// singularKind maps a plural kind word back to its singular form.
-func singularKind(keyword string) string {
-	if keyword == keywordFunc || keyword == keywordType || keyword == "const" || keyword == "var" {
-		return keyword
-	}
-	return keyword
-}
 
 // formatEnrichedBlock renders one level-2 block in enriched mode: every
 // exported symbol as a signature line with an optional doc subtitle.

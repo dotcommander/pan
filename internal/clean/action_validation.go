@@ -2,11 +2,12 @@ package clean
 
 import (
 	"fmt"
+	"strings"
 )
 
 // validateActions rejects every operand before backup directories or commands
 // have effects, including operands absent from hand-crafted metadata.
-func validateActions(root string, actions []Action) error {
+func validateActions(root, archiveRel string, actions []Action) error {
 	for _, a := range actions {
 		if a.Comment {
 			continue
@@ -23,7 +24,17 @@ func validateActions(root string, actions []Action) error {
 			if _, err := safeJoin(root, a.Target); err != nil {
 				return err
 			}
-		case KindRemove, KindMkdir:
+			if touchesArchiveDir(a.Source, archiveRel) || touchesArchiveDir(a.Target, archiveRel) {
+				return fmt.Errorf("action path %q targets cleanup archive directory %q", a.Source, archiveRel)
+			}
+		case KindRemove:
+			if _, err := safeJoin(root, a.Target); err != nil {
+				return err
+			}
+			if touchesArchiveDir(a.Target, archiveRel) {
+				return fmt.Errorf("remove target %q touches cleanup archive directory %q", a.Target, archiveRel)
+			}
+		case KindMkdir:
 			if _, err := safeJoin(root, a.Target); err != nil {
 				return err
 			}
@@ -32,6 +43,14 @@ func validateActions(root string, actions []Action) error {
 		}
 	}
 	return nil
+}
+
+func touchesArchiveDir(target, archiveRel string) bool {
+	if archiveRel == "" {
+		return false
+	}
+	cleaned := slashClean(target)
+	return cleaned == archiveRel || strings.HasPrefix(archiveRel, cleaned+"/")
 }
 
 func validateGitAction(root string, a Action) error {

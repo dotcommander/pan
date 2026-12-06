@@ -10,17 +10,6 @@ import (
 	"strings"
 )
 
-// Check scans the outgoing revision and returns the legacy findings. It never mutates Git state.
-func Check(revision, repositoryRoot string, maxBlobBytes int64) ([]Finding, error) {
-	report, err := Inspect(revision, repositoryRoot, maxBlobBytes)
-	return report.Findings, err
-}
-
-func CheckContext(ctx context.Context, revision, repositoryRoot string, maxBlobBytes int64, rules config.OutgoingGitRules) ([]Finding, error) {
-	report, err := InspectContext(ctx, revision, repositoryRoot, maxBlobBytes, rules)
-	return report.Findings, err
-}
-
 // Inspect returns typed evidence for every outgoing path and generic safety finding.
 func Inspect(revision, repositoryRoot string, maxBlobBytes int64) (Report, error) {
 	return InspectContext(context.Background(), revision, repositoryRoot, maxBlobBytes, config.OutgoingGitRules{})

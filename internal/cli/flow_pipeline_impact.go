@@ -38,7 +38,11 @@ func (c FlowBlastCmd) Validate() error {
 
 // Run executes `pan flow blast`.
 func (c FlowBlastCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	impactResult, err := deps.App.PipelineImpact(ctx, c.Target, c.Spec, repoOverride(kctx, root))
+	repoRoot := repoOverride(kctx, root)
+	if repoRoot == "" && c.Spec == "" {
+		repoRoot = root.Repo
+	}
+	impactResult, err := deps.App.PipelineImpact(ctx, c.Target, c.Spec, repoRoot)
 	specPath, sourceRoot, result := impactResult.SpecPath, impactResult.SourceRoot, impactResult.Analysis
 	if err != nil {
 		return err

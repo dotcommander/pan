@@ -3,17 +3,12 @@ package scan
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/fileclass"
 )
-
-func filepathFromSlash(rel string) string {
-	return filepath.FromSlash(rel)
-}
 
 // Risk ranks non-test, non-generated files by deterministic path, content,
 // and structural signals. Content is inspected only for Go files already

@@ -85,16 +85,19 @@ func (t Toolchain) RunTests(ctx context.Context, dir string) (TestResult, error)
 	}
 	defer func() { _ = os.Remove(profilePath) }()
 
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	args := []string{
 		goTestSubcommand, "-json", "-count=1",
 		"-timeout", timeout.String(),
 		"-coverprofile=" + profilePath, "-covermode=set",
 		"./...",
 	}
-	cmd := exec.CommandContext(ctx, cmdGo)
+	cmd := exec.CommandContext(runCtx, cmdGo)
 	cmd.Dir = dir
+	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, args...)
-	captured, runErr := captureImproveCommand(ctx, cmd)
+	captured, runErr := captureImproveCommand(runCtx, cmd)
 	if errors.Is(runErr, ownedprocess.ErrOutputLimit) || (runErr != nil && captured.Stdout == nil) {
 		return TestResult{}, runErr
 	}
@@ -103,8 +106,8 @@ func (t Toolchain) RunTests(ctx context.Context, dir string) (TestResult, error)
 		output = append(output, []byte("\n[stderr truncated]\n")...)
 	}
 	result, events := parseTestStream(bytes.NewReader(output), improveOutputLimits(ctx).StdoutBytes)
-	if ctx.Err() != nil {
-		return TestResult{}, ctx.Err()
+	if runCtx.Err() != nil {
+		return TestResult{}, runCtx.Err()
 	}
 	result.AllPassed = result.AllPassed && runErr == nil
 	if events == 0 && runErr != nil {
@@ -139,6 +142,7 @@ func (t Toolchain) Vet(ctx context.Context, dir string, packages []string) error
 	args := append([]string{"vet"}, packages...)
 	cmd := exec.CommandContext(ctx, cmdGo)
 	cmd.Dir = dir
+	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, args...)
 	captured, err := captureImproveCommand(ctx, cmd)
 	if captured.StderrTruncated && err == nil {
@@ -172,6 +176,7 @@ func (t Toolchain) Staticcheck(ctx context.Context, dir string, packages, files 
 	// through a shell.
 	cmd := exec.CommandContext(ctx, cmdStaticcheck)
 	cmd.Dir = dir
+	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, packages...)
 	captured, err := captureImproveCommand(ctx, cmd)
 	output := append(captured.Stdout, captured.Stderr...)

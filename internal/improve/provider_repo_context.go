@@ -125,7 +125,7 @@ func providerContextOwnership(ranked []ranking.RankedFile, limit int) []repoCont
 func providerContextAllowedPaths(paths []string, excluded map[string]bool) []string {
 	allowed := make([]string, 0, len(paths))
 	for _, path := range paths {
-		if !deniedProviderPath(path) && !excluded[path] {
+		if !deniedProviderPath(path) && !isExcludedPath(path, excluded) {
 			allowed = append(allowed, path)
 		}
 	}

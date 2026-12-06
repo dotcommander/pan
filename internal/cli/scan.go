@@ -311,8 +311,13 @@ type DiffCmd struct {
 	Top int    `name:"top" default:"50" help:"Maximum changed files to list; 0 lists all."`
 }
 
-// Validate rejects negative --top values.
-func (c DiffCmd) Validate() error { return validateTop(c.Top) }
+// Validate rejects negative --top values and invalid revision selectors.
+func (c DiffCmd) Validate() error {
+	if err := validateTop(c.Top); err != nil {
+		return err
+	}
+	return scan.ValidateDiffRange(c.Rev)
+}
 
 // Run executes `pan scan diff`.
 func (c DiffCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {

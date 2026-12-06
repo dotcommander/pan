@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,8 +44,63 @@ func TestCommandEnvironment(t *testing.T) {
 			t.Fatalf("missing %q in %v", want, cmd.Env)
 		}
 	}
-	if strings.Count(strings.Join(cmd.Args, " "), "--no-optional-locks") != 1 {
-		t.Fatalf("args %v", cmd.Args)
+	joined := strings.Join(cmd.Args, " ")
+	for _, flag := range []string{
+		"--no-optional-locks",
+		"core.fsmonitor=false",
+		"core.hooksPath=" + os.DevNull,
+		"protocol.ext.allow=never",
+	} {
+		if strings.Count(joined, flag) != 1 {
+			t.Fatalf("expected flag %q once in args %v", flag, cmd.Args)
+		}
+	}
+}
+
+func TestCommandDisablesUntrustedRepoFSMonitorAndHooks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", args...)
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "test@example.com")
+	runGit("config", "user.name", "Test")
+	tracked := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(tracked, []byte("v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "file.txt")
+	runGit("commit", "-m", "init")
+
+	marker := filepath.Join(t.TempDir(), "pwned")
+	hookCmd := "touch " + marker
+	runGit("config", "core.fsmonitor", hookCmd)
+	hooksDir := filepath.Join(t.TempDir(), "hooks")
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooksDir, "pre-commit"), []byte("#!/bin/sh\n"+hookCmd+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit("config", "core.hooksPath", hooksDir)
+
+	if err := os.WriteFile(tracked, []byte("v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(t.Context(), Command(dir, "status", "--short"), ownedprocess.Limits{StdoutBytes: 4096, StderrBytes: 4096}); err != nil {
+		t.Fatalf("status failed: %v", err)
+	}
+	if _, err := Run(t.Context(), Command(dir, "log", "-n", "1"), ownedprocess.Limits{StdoutBytes: 4096, StderrBytes: 4096}); err != nil {
+		t.Fatalf("log failed: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("untrusted repo hook/fsmonitor executed; marker stat err = %v", err)
 	}
 }
 

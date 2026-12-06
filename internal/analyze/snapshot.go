@@ -73,6 +73,12 @@ func build(ctx context.Context, root string, cfg config.Config, semanticGo, goPr
 		return Snapshot{}, err
 	}
 	b := &builder{ctx: ctx, cfg: cfg.Normalized(), complete: true, goProjection: goProjection}
+	scope, scopeErr := os.OpenRoot(root)
+	if scopeErr != nil {
+		return Snapshot{}, fmt.Errorf("open repository root: %w", scopeErr)
+	}
+	defer func() { _ = scope.Close() }()
+	b.scope = scope
 	defer b.treeSitter.close()
 	b.snap = Snapshot{Root: root, Captured: make(map[string][]byte), GoSyntax: newGoSyntax()}
 	if walkErr := filepath.WalkDir(root, b.visit); walkErr != nil {
@@ -119,6 +125,7 @@ func changedStamps(a, b map[string]FileStamp) bool {
 // methods; only the finalized Snapshot escapes.
 type builder struct {
 	goProjection bool
+	scope        *os.Root
 	treeSitter   treeSitterAnalysis
 	ctx          context.Context
 	cfg          config.Config
@@ -176,7 +183,14 @@ func (b *builder) visit(path string, d fs.DirEntry, walkErr error) error {
 	if !admitted {
 		return nil
 	}
-	contents, readErr := readCapture(path, min(b.captureFileLimit(slashRel), b.cfg.MaxTotalBytes-b.total))
+	limit := min(b.captureFileLimit(slashRel), b.cfg.MaxTotalBytes-b.total)
+	var contents []byte
+	var readErr error
+	if b.scope != nil {
+		contents, readErr = readCaptureInRoot(b.scope, filepath.FromSlash(slashRel), limit)
+	} else {
+		contents, readErr = readCapture(path, limit)
+	}
 	if err := b.ctx.Err(); err != nil {
 		return err
 	}
@@ -772,6 +786,31 @@ func LanguageForPath(path string) string {
 
 func generated(path string) bool {
 	return strings.HasSuffix(path, ".gen.go") || strings.HasSuffix(path, "_generated.go")
+}
+
+// readCaptureInRoot bounds allocation and stays inside scope even if a
+// symlink or file is swapped after admission.
+func readCaptureInRoot(scope *os.Root, rel string, limit int64) ([]byte, error) {
+	file, err := scope.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	info, statErr := file.Stat()
+	if statErr != nil {
+		return nil, statErr
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("capture target is not a regular file")
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, limit+1))
+	if readErr != nil {
+		return nil, readErr
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("capture byte limit exceeded")
+	}
+	return data, nil
 }
 
 // readCapture bounds allocation even if a file grows after admission.

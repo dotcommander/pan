@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestProcessDefaultsNormalize(t *testing.T) {
 	t.Parallel()
@@ -21,5 +24,12 @@ func TestNegativeProcessLimitsRejected(t *testing.T) {
 				t.Fatal("negative limit accepted")
 			}
 		})
+	}
+}
+
+func TestDefaultExcludeIncludesWork(t *testing.T) {
+	t.Parallel()
+	if !slices.Contains(Default().Exclude, ".work") {
+		t.Fatalf("Default().Exclude = %v, want .work included", Default().Exclude)
 	}
 }

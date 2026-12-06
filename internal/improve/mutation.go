@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dotcommander/pan/internal/ownedprocess"
+	"math"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -34,7 +36,7 @@ func (r CommandMutationRunner) Run(ctx context.Context, dir string, packages []s
 	}
 	args := append([]string{"--repo", dir}, "--packages")
 	args = append(args, packages...)
-	cmd := &exec.Cmd{Path: executable, Args: append([]string{executable}, args...), Dir: dir}
+	cmd := &exec.Cmd{Path: executable, Args: append([]string{executable}, args...), Dir: dir, Env: ownedprocess.ScrubEnv(os.Environ())}
 	captured, err := captureImproveCommand(ctx, cmd)
 	if err != nil {
 		return 0, fmt.Errorf("mutation runner: %w: %s", err, strings.TrimSpace(string(captured.Stderr)))
@@ -72,7 +74,7 @@ func parseMutationScore(output string) (float64, error) {
 }
 
 func checkedMutationScore(score float64) (float64, error) {
-	if score < 0 || score > 1 {
+	if math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
 		return 0, fmt.Errorf("mutation score %.4f is outside [0,1]", score)
 	}
 	return score, nil

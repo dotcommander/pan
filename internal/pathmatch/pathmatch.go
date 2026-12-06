@@ -40,15 +40,34 @@ func Validate(pattern string) error {
 }
 
 func matchSegments(pattern, value []string) bool {
-	if len(pattern) == 0 {
-		return len(value) == 0
+	collapsed := make([]string, 0, len(pattern))
+	for _, seg := range pattern {
+		if seg == "**" && len(collapsed) > 0 && collapsed[len(collapsed)-1] == "**" {
+			continue
+		}
+		collapsed = append(collapsed, seg)
 	}
-	if pattern[0] == "**" {
-		return matchSegments(pattern[1:], value) || len(value) > 0 && matchSegments(pattern, value[1:])
+	n := len(value)
+	prev := make([]bool, n+1)
+	curr := make([]bool, n+1)
+	prev[0] = true
+	for _, seg := range collapsed {
+		clear(curr)
+		if seg == "**" {
+			curr[0] = prev[0]
+			for j := 1; j <= n; j++ {
+				curr[j] = prev[j] || curr[j-1]
+			}
+		} else {
+			for j := 1; j <= n; j++ {
+				if prev[j-1] {
+					if matched, err := path.Match(seg, value[j-1]); err == nil && matched {
+						curr[j] = true
+					}
+				}
+			}
+		}
+		prev, curr = curr, prev
 	}
-	if len(value) == 0 {
-		return false
-	}
-	matched, err := path.Match(pattern[0], value[0])
-	return err == nil && matched && matchSegments(pattern[1:], value[1:])
+	return prev[n]
 }

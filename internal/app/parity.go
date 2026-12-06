@@ -160,11 +160,6 @@ func (s Service) EffectsWithAuditOptions(ctx context.Context, root string, optio
 	return snap, report, err
 }
 
-// ReviewBrief builds the bounded first-read portion of the audit report.
-func (s Service) ReviewBrief(ctx context.Context, root string, top int) (analyze.Snapshot, map[string]any, error) {
-	return s.ReviewBriefWithOptions(ctx, root, AuditOptions{Limit: top})
-}
-
 // ReviewBriefWithOptions composes selected first-read evidence, optional
 // bounded history, and exact signature-risk evidence in one local response.
 func (s Service) ReviewBriefWithOptions(ctx context.Context, root string, options AuditOptions) (analyze.Snapshot, map[string]any, error) {

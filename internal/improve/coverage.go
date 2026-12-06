@@ -174,56 +174,6 @@ func parsePos(part string) (int, error) {
 	return line, nil
 }
 
-// BuildCensus folds blocks into the deterministic per-package census with
-// repo totals. Percents are rounded to two decimals to keep output stable.
-func BuildCensus(blocks []Block, mode string) CensusReport {
-	report := CensusReport{Schema: CensusSchema, Mode: mode, CoverageMeasured: true}
-	if blocks == nil {
-		report.Packages = []PackageCensus{}
-		return report
-	}
-	byPackage := make(map[string]*PackageCensus)
-	fileIndex := make(map[string]int)
-	var files []string
-	for _, block := range blocks {
-		pkg := filepath.ToSlash(filepath.Dir(block.File))
-		if pkg == "." {
-			pkg = "."
-		}
-		item := byPackage[pkg]
-		if item == nil {
-			item = &PackageCensus{Package: pkg}
-			byPackage[pkg] = item
-		}
-		item.TotalStatements += block.Statements
-		report.TotalStatements += block.Statements
-		if block.Count > 0 {
-			item.CoveredStatements += block.Statements
-			report.CoveredStatements += block.Statements
-		} else {
-			item.ReachableUncovered += block.Statements
-		}
-		if _, seen := fileIndex[block.File]; !seen {
-			fileIndex[block.File] = len(files)
-			files = append(files, block.File)
-		}
-	}
-	sort.Strings(files)
-	report.Files = len(files)
-	packages := make([]PackageCensus, 0, len(byPackage))
-	for _, item := range byPackage {
-		if item.TotalStatements > 0 {
-			item.Coverage = percent(item.CoveredStatements, item.TotalStatements)
-			item.TractabilityDensity = round2(float64(item.ReachableUncovered) / float64(item.TotalStatements))
-		}
-		packages = append(packages, *item)
-	}
-	sort.Slice(packages, func(i, j int) bool { return packages[i].Package < packages[j].Package })
-	report.Packages = packages
-	report.TotalCoverage = percent(report.CoveredStatements, report.TotalStatements)
-	return report
-}
-
 // FileCoverages folds blocks into per-file coverage with uncovered gaps,
 // sorted by file path.
 func FileCoverages(blocks []Block) []FileCoverage {

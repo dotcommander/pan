@@ -2,27 +2,36 @@ package clean
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/repo"
 )
+
+const maxIgnoreFileBytes = 1 << 20
 
 // loadIgnorePatterns reads the clean ignore file (default .pancleanignore)
 // from the scan root. Format: one pattern per
 // line; # comments and blank lines are skipped. Missing files mean no
-// suppression.
-func loadIgnorePatterns(root, name string) []string {
+// suppression; read, containment, or parse errors fail closed.
+func loadIgnorePatterns(root, name string) ([]string, error) {
 	if name == "" {
-		return nil
+		return nil, nil
 	}
-	f, err := os.Open(filepath.Join(root, name))
+	data, err := repo.ReadFile(root, name, maxIgnoreFileBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read ignore file %q: %w", name, err)
 	}
-	defer func() { _ = f.Close() }()
 
 	var patterns []string
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -30,7 +39,10 @@ func loadIgnorePatterns(root, name string) []string {
 		}
 		patterns = append(patterns, line)
 	}
-	return patterns
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("parse ignore file %q: %w", name, err)
+	}
+	return patterns, nil
 }
 
 // markSuppressed flags files matching ignore-file patterns.

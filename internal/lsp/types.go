@@ -85,13 +85,6 @@ type DocumentSymbol struct {
 	Children       []DocumentSymbol `json:"children,omitempty"`
 }
 
-// SymbolInformation is the flat symbol format some servers return.
-type SymbolInformation struct {
-	Name     string     `json:"name"`
-	Kind     SymbolKind `json:"kind"`
-	Location Location   `json:"location"`
-}
-
 // SymbolKind values follow the LSP numbering.
 type SymbolKind int
 

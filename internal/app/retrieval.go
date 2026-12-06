@@ -336,41 +336,6 @@ func (s Service) Task(ctx context.Context, root, goal string, opts retrieval.Tas
 	return snap, report, nil
 }
 
-// ImpactReport bundles call evidence for one unambiguous selector, its
-// defining file's blast radius, and whether a symbol matched at all.
-type ImpactReport struct {
-	Edges  []analyze.Edge
-	Impact retrieval.ImpactResult
-	Found  bool
-}
-
-// Impact summarizes the blast radius and call evidence for an exact symbol.
-// Ambiguous selectors require a handle; unmatched selectors retain lexical
-// evidence without claiming that a declaration was found.
-func (s Service) Impact(ctx context.Context, root, selector string) (analyze.Snapshot, ImpactReport, error) {
-	if selector == "" {
-		return analyze.Snapshot{}, ImpactReport{}, errors.New("symbol selector is required")
-	}
-	snap, err := s.Snapshot(ctx, root)
-	if err != nil {
-		return analyze.Snapshot{}, ImpactReport{}, err
-	}
-	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
-	match, err := selectCallSymbol(ranked, selector)
-	if err != nil {
-		return snap, ImpactReport{}, err
-	}
-	report := ImpactReport{Edges: selectedCallEdges(snap, selector, match)}
-	if len(report.Edges) == 0 {
-		snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{Level: levelInfo, Message: "no matching calls found in analyzed graph"})
-	}
-	if match != nil {
-		report.Impact, _ = retrieval.Impact(ranked, match.File)
-		report.Found = true
-	}
-	return snap, report, nil
-}
-
 // CacheStatus reports cache freshness for root under dir. An empty dir uses
 // the default user cache location.
 func (s Service) CacheStatus(ctx context.Context, root, dir string) (cache.Status, error) {

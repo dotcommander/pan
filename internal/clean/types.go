@@ -55,7 +55,6 @@ const (
 	RuleLargeFile = "large-file"
 	RuleEmpty     = "empty"
 	RuleGenerated = "generated"
-	RuleScratch   = "scratch"
 	RuleTodoOnly  = "todo-only"
 	RuleLogDump   = "log-dump"
 	RuleDuplicate = "duplicate"
@@ -83,7 +82,6 @@ type ContentClass int
 const (
 	ContentUnknown ContentClass = iota
 	ContentGenerated
-	ContentScratch
 	ContentTodoOnly
 	ContentLogDump
 	ContentConfig
@@ -106,8 +104,6 @@ func (c ContentClass) String() string {
 		return contentHintUnknown
 	case ContentGenerated:
 		return "generated"
-	case ContentScratch:
-		return "scratch"
 	case ContentTodoOnly:
 		return "todo_list"
 	case ContentLogDump:
@@ -171,16 +167,15 @@ func (f *FileInfo) HasFinding(rule string) bool {
 
 // Candidate is the enriched per-file entry inside a Plan bucket.
 type Candidate struct {
-	File        string    `json:"file"`
-	Reason      string    `json:"reason,omitempty"`
-	SizeKB      int64     `json:"size_kb"`
-	Tracked     *bool     `json:"tracked,omitempty"`
-	Referenced  *bool     `json:"referenced,omitempty"`
-	Target      string    `json:"target,omitempty"`
-	StaleDays   int       `json:"stale_days,omitempty"`
-	Score       int       `json:"score,omitempty"`
-	ContentHint string    `json:"content_hint,omitempty"`
-	Findings    []Finding `json:"findings,omitempty"`
+	File        string `json:"file"`
+	Reason      string `json:"reason,omitempty"`
+	SizeKB      int64  `json:"size_kb"`
+	Tracked     *bool  `json:"tracked,omitempty"`
+	Referenced  *bool  `json:"referenced,omitempty"`
+	Target      string `json:"target,omitempty"`
+	StaleDays   int    `json:"stale_days,omitempty"`
+	Score       int    `json:"score,omitempty"`
+	ContentHint string `json:"content_hint,omitempty"`
 }
 
 // LabeledFile tags every walked file with a disposition status.

@@ -61,8 +61,6 @@ func emitContentFindings(f *FileInfo) {
 	switch f.Content {
 	case ContentGenerated:
 		f.AddFinding(Finding{Source: sourceClassify, Rule: RuleGenerated, Severity: SevInfo, Confidence: 0.8, Message: "generated content detected"})
-	case ContentScratch:
-		f.AddFinding(Finding{Source: sourceClassify, Rule: RuleScratch, Severity: SevInfo, Confidence: 0.7, Message: "scratch/notes content"})
 	case ContentTodoOnly:
 		f.AddFinding(Finding{Source: sourceClassify, Rule: RuleTodoOnly, Severity: SevInfo, Confidence: 0.7, Message: "todo-only content"})
 	case ContentLogDump:

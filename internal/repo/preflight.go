@@ -173,10 +173,6 @@ func preflightDirectories(root, target string) ([]string, error) {
 	if statErr == nil && info.IsDir() {
 		targetDir = targetPath
 	}
-	if rel, relErr := filepath.Rel(rootAbs, targetDir); relErr == nil && preflightInside(rel) {
-		return preflightDirectoryChain(rootAbs, rel), nil
-	}
-
 	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
 	if err != nil {
 		resolvedRoot = rootAbs
@@ -184,6 +180,11 @@ func preflightDirectories(root, target string) ([]string, error) {
 	resolvedTarget, err := filepath.EvalSymlinks(targetDir)
 	if err != nil {
 		resolvedTarget = filepath.Clean(targetDir)
+	}
+	if rel, relErr := filepath.Rel(rootAbs, targetDir); relErr == nil && preflightInside(rel) {
+		if resolvedRel, resErr := filepath.Rel(resolvedRoot, resolvedTarget); resErr == nil && preflightInside(resolvedRel) {
+			return preflightDirectoryChain(rootAbs, rel), nil
+		}
 	}
 	if rel, relErr := filepath.Rel(resolvedRoot, resolvedTarget); relErr == nil && preflightInside(rel) {
 		return preflightDirectoryChain(resolvedRoot, rel), nil
@@ -220,7 +221,7 @@ func preflightDirectChild(root, resolvedTarget string) ([]string, bool) {
 }
 
 func preflightRegularFile(path string) bool {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	return err == nil && info.Mode().IsRegular()
 }
 

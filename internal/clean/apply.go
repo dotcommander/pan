@@ -99,9 +99,15 @@ func applyWithManifest(ctx context.Context, opts Options, actions []Action, conf
 		return result, ctxErr
 	}
 
-	if err := validateActions(opts.Root, actions); err != nil {
+	if err := validateActions(opts.Root, slashClean(opts.Rules.ArchiveDir), actions); err != nil {
 		return result, fmt.Errorf("backup failed, nothing was changed: %w", err)
 	}
+	rootFS, rootErr := os.OpenRoot(opts.Root)
+	if rootErr != nil {
+		return result, fmt.Errorf("open scan root: %w", rootErr)
+	}
+	defer func() { _ = rootFS.Close() }()
+
 	now := opts.now()
 	targets := CollectTargets(actions)
 	backup, backedUp, err := CreateBackup(opts.Root, slashClean(opts.Rules.ArchiveDir), targets, now)
@@ -109,7 +115,22 @@ func applyWithManifest(ctx context.Context, opts Options, actions []Action, conf
 	if err != nil {
 		return result, fmt.Errorf("backup failed, nothing was changed: %w", err)
 	}
-	cancelErr := executeAll(ctx, &result, opts.Root, actions)
+	if _, prepErr := prepareArchiveDir(opts.Root, slashClean(opts.Rules.ArchiveDir)); prepErr != nil {
+		return result, fmt.Errorf("prepare manifest directory: %w", prepErr)
+	}
+	manifestRel, absManifest, err := resolveManifestPath(opts, now, backup)
+	if err != nil {
+		return result, fmt.Errorf("manifest path: %w", err)
+	}
+	var planned ApplyResult
+	planned.Path = result.Path
+	planDryRun(&planned, actions)
+	if initErr := writeManifestAt(absManifest, opts, now, backup, backedUp, planned, true); initErr != nil {
+		return result, fmt.Errorf("write initial manifest: %w", initErr)
+	}
+	result.Manifest = manifestRel
+
+	cancelErr := executeAll(ctx, &result, opts.Root, rootFS, actions)
 
 	manifestPath, manifestErr := persist(opts, now, backup, backedUp, result)
 	result.Manifest = manifestPath
@@ -144,7 +165,7 @@ func planDryRun(result *ApplyResult, actions []Action) {
 
 // executeAll runs the confirmed action sequence in order, stopping at the
 // first failure or context cancellation, and recording every outcome.
-func executeAll(ctx context.Context, result *ApplyResult, root string, actions []Action) error {
+func executeAll(ctx context.Context, result *ApplyResult, root string, rootFS *os.Root, actions []Action) error {
 	stopped := false
 	var cancelErr error
 	for _, a := range actions {
@@ -163,7 +184,7 @@ func executeAll(ctx context.Context, result *ApplyResult, root string, actions [
 				entry.Error = err.Error()
 				break
 			}
-			stopped = executeOne(ctx, root, a, &entry, &result.Counts)
+			stopped = executeOne(ctx, root, rootFS, a, &entry, &result.Counts)
 		}
 		result.Actions = append(result.Actions, entry)
 	}
@@ -184,8 +205,8 @@ func markNotRun(entry *ActionResult, counts *ApplyCounts, a Action) {
 
 // executeOne runs one actionable step and records its outcome; it reports
 // whether execution must stop.
-func executeOne(ctx context.Context, root string, a Action, entry *ActionResult, counts *ApplyCounts) bool {
-	target, moved, err := runAction(ctx, root, a)
+func executeOne(ctx context.Context, root string, rootFS *os.Root, a Action, entry *ActionResult, counts *ApplyCounts) bool {
+	target, moved, err := runAction(ctx, root, rootFS, a)
 	if err != nil {
 		entry.Status, entry.Error = statusFailed, err.Error()
 		counts.Failed++
@@ -202,37 +223,37 @@ func executeOne(ctx context.Context, root string, a Action, entry *ActionResult,
 // runAction executes one non-comment action. Moves run through executeMove
 // and report their actual destination; every other kind runs through
 // executeAction.
-func runAction(ctx context.Context, root string, a Action) (target string, moved bool, err error) {
+func runAction(ctx context.Context, root string, rootFS *os.Root, a Action) (target string, moved bool, err error) {
 	if a.Kind == KindMove {
-		dst, moveErr := executeMove(root, a)
+		dst, moveErr := executeMove(root, rootFS, a)
 		return dst, true, moveErr
 	}
-	return "", false, executeAction(ctx, root, a)
+	return "", false, executeAction(ctx, root, rootFS, a)
 }
 
 // executeAction runs mkdir, remove, and git actions. Every path is
-// validated against the scan root before anything is touched; git runs as
+// validated against the scan root and executed through rootFS; git runs as
 // one direct argv command, never through a shell.
-func executeAction(ctx context.Context, root string, a Action) error {
+func executeAction(ctx context.Context, root string, rootFS *os.Root, a Action) error {
 	switch a.Kind {
 	case KindMkdir:
-		dir, err := safeJoin(root, a.Target)
-		if err != nil {
+		if _, err := safeJoin(root, a.Target); err != nil {
 			return err
 		}
-		if mkErr := os.MkdirAll(dir, dirPerm); mkErr != nil {
+		rel := filepath.FromSlash(slashClean(a.Target))
+		if mkErr := rootFS.MkdirAll(rel, dirPerm); mkErr != nil {
 			return fmt.Errorf("create directory: %w", mkErr)
 		}
 		return nil
 	case KindRemove:
-		target, err := safeJoin(root, a.Target)
-		if err != nil {
+		if _, err := safeJoin(root, a.Target); err != nil {
 			return err
 		}
-		if _, statErr := os.Lstat(target); statErr != nil {
+		rel := filepath.FromSlash(slashClean(a.Target))
+		if _, statErr := rootFS.Lstat(rel); statErr != nil {
 			return fmt.Errorf("remove %s: %w", a.Target, statErr)
 		}
-		if rmErr := os.RemoveAll(target); rmErr != nil {
+		if rmErr := rootFS.RemoveAll(rel); rmErr != nil {
 			return fmt.Errorf("remove %s: %w", a.Target, rmErr)
 		}
 		return nil
@@ -255,38 +276,106 @@ func executeAction(ctx context.Context, root string, a Action) error {
 	}
 }
 
-// executeMove moves Source to Target on the filesystem. Destination
+// executeMove moves Source to Target on the filesystem via rootFS. Destination
 // directories are created, and an existing destination is never
 // overwritten: the target is suffixed -1, -2, ... until free. The actual
 // destination is returned.
-func executeMove(root string, a Action) (string, error) {
-	src, err := safeJoin(root, a.Source)
-	if err != nil {
+func executeMove(root string, rootFS *os.Root, a Action) (string, error) {
+	if _, err := safeJoin(root, a.Source); err != nil {
 		return "", err
 	}
-	dst, err := safeJoin(root, a.Target)
-	if err != nil {
+	if _, err := safeJoin(root, a.Target); err != nil {
 		return "", err
 	}
-	if _, statErr := os.Lstat(src); statErr != nil {
+	srcRel := filepath.FromSlash(slashClean(a.Source))
+	dstRel := filepath.FromSlash(slashClean(a.Target))
+	info, statErr := rootFS.Lstat(srcRel)
+	if statErr != nil {
 		return "", fmt.Errorf("move %s: %w", a.Source, statErr)
 	}
-	if mkErr := os.MkdirAll(filepath.Dir(dst), dirPerm); mkErr != nil {
+	if mkErr := rootFS.MkdirAll(filepath.Dir(dstRel), dirPerm); mkErr != nil {
 		return "", fmt.Errorf("create destination directory: %w", mkErr)
 	}
-	dst = uniquePath(dst)
-	if renameErr := os.Rename(src, dst); renameErr != nil {
+	if !info.IsDir() {
+		for attempt := 0; attempt < 1000; attempt++ {
+			candidate, uniqErr := uniquePathInRoot(rootFS, dstRel)
+			if uniqErr != nil {
+				return "", fmt.Errorf("move %s: %w", a.Source, uniqErr)
+			}
+			linkErr := rootFS.Link(srcRel, candidate)
+			if linkErr == nil {
+				if rmErr := rootFS.Remove(srcRel); rmErr != nil {
+					_ = rootFS.Remove(candidate)
+					return "", fmt.Errorf("move %s: %w", a.Source, rmErr)
+				}
+				return filepath.ToSlash(candidate), nil
+			}
+			if !os.IsExist(linkErr) {
+				return "", fmt.Errorf("move %s: %w", a.Source, linkErr)
+			}
+		}
+		return "", fmt.Errorf("move %s: exhausted non-overwriting destination slots", a.Source)
+	}
+	candidate, uniqErr := uniquePathInRoot(rootFS, dstRel)
+	if uniqErr != nil {
+		return "", fmt.Errorf("move %s: %w", a.Source, uniqErr)
+	}
+	if renameErr := rootFS.Rename(srcRel, candidate); renameErr != nil {
 		return "", fmt.Errorf("move %s: %w", a.Source, renameErr)
 	}
-	if rel, relErr := filepath.Rel(root, dst); relErr == nil {
-		return filepath.ToSlash(rel), nil
+	return filepath.ToSlash(candidate), nil
+}
+
+func resolveManifestPath(opts Options, now time.Time, backup string) (string, string, error) {
+	var manifestRel string
+	if backup != "" && strings.HasSuffix(backup, ".tar.gz") {
+		stem := strings.TrimSuffix(path.Base(backup), ".tar.gz")
+		manifestRel = path.Join(slashClean(opts.Rules.ArchiveDir), stem+".manifest.json")
+	} else {
+		manifestRel = path.Join(slashClean(opts.Rules.ArchiveDir), backupPrefix+now.Format("20060102-150405")+".manifest.json")
 	}
-	return filepath.ToSlash(dst), nil
+	absManifest, err := safeJoin(opts.Root, manifestRel)
+	if err != nil {
+		return "", "", err
+	}
+	absManifest, err = uniquePath(absManifest)
+	if err != nil {
+		return "", "", err
+	}
+	rel, relErr := filepath.Rel(opts.Root, absManifest)
+	if relErr != nil {
+		return "", "", relErr
+	}
+	return filepath.ToSlash(rel), absManifest, nil
 }
 
 // writeManifest persists the durable apply record beside the backup and
 // returns its slash-relative path.
 func writeManifest(opts Options, now time.Time, backup string, backedUp int, result ApplyResult) (string, error) {
+	var manifestRel, absManifest string
+	var err error
+	if result.Manifest != "" {
+		manifestRel = result.Manifest
+		absManifest, err = safeJoin(opts.Root, manifestRel)
+		if err != nil {
+			return "", fmt.Errorf("manifest path: %w", err)
+		}
+		if writeErr := writeManifestAt(absManifest, opts, now, backup, backedUp, result, false); writeErr != nil {
+			return manifestRel, writeErr
+		}
+		return manifestRel, nil
+	}
+	manifestRel, absManifest, err = resolveManifestPath(opts, now, backup)
+	if err != nil {
+		return "", fmt.Errorf("manifest path: %w", err)
+	}
+	if writeErr := writeManifestAt(absManifest, opts, now, backup, backedUp, result, true); writeErr != nil {
+		return manifestRel, writeErr
+	}
+	return manifestRel, nil
+}
+
+func writeManifestAt(absManifest string, opts Options, now time.Time, backup string, backedUp int, result ApplyResult, exclusive bool) error {
 	manifest := Manifest{
 		Schema: ManifestSchema, Created: now, Repository: result.Path,
 		Backup: backup, BackedUp: backedUp, Summary: result.Counts,
@@ -299,32 +388,19 @@ func writeManifest(opts Options, now time.Time, backup string, backedUp int, res
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return "", fmt.Errorf("encode manifest: %w", err)
+		return fmt.Errorf("encode manifest: %w", err)
 	}
-	var manifestRel string
-	if backup != "" && strings.HasSuffix(backup, ".tar.gz") {
-		stem := strings.TrimSuffix(path.Base(backup), ".tar.gz")
-		manifestRel = path.Join(slashClean(opts.Rules.ArchiveDir), stem+".manifest.json")
-	} else {
-		manifestRel = path.Join(slashClean(opts.Rules.ArchiveDir), backupPrefix+now.Format("20060102-150405")+".manifest.json")
+	payload := append(data, '\n')
+	if exclusive {
+		if writeErr := atomicfile.WriteNew(absManifest, payload, filePerm); writeErr != nil {
+			return fmt.Errorf("write manifest: %w", writeErr)
+		}
+		return nil
 	}
-	absManifest, err := safeJoin(opts.Root, manifestRel)
-	if err != nil {
-		return "", fmt.Errorf("manifest path: %w", err)
+	if writeErr := atomicfile.WriteWithOptions(absManifest, payload, filePerm, atomicfile.Options{ParentMode: dirPerm, ExactMode: true}); writeErr != nil {
+		return fmt.Errorf("write manifest: %w", writeErr)
 	}
-	absManifest = uniquePath(absManifest)
-	rel, relErr := filepath.Rel(opts.Root, absManifest)
-	if relErr != nil {
-		return "", relErr
-	}
-	manifestRel = filepath.ToSlash(rel)
-	if writeErr := atomicfile.WriteNew(absManifest, append(data, '\n'), filePerm); writeErr != nil {
-		return manifestRel, fmt.Errorf("write manifest: %w", writeErr)
-	}
-	if rel, relErr := filepath.Rel(opts.Root, absManifest); relErr == nil {
-		return filepath.ToSlash(rel), nil
-	}
-	return "", nil
+	return nil
 }
 
 // safeJoin resolves a slash-relative action path under root, rejecting

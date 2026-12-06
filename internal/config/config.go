@@ -44,11 +44,6 @@ type Config struct {
 	OutgoingGit  OutgoingGitRules `yaml:"outgoing_git" json:"outgoing_git"`
 	Clean        CleanRules       `yaml:"clean" json:"clean"`
 	Structure    StructureRules   `yaml:"structure" json:"structure"`
-
-	// cleanExplicit records clean keys present in the Pan config source. It is
-	// intentionally not serialized: it only resolves compatibility precedence
-	// while constructing the effective clean policy.
-	cleanExplicit map[string]bool
 }
 
 // LspRules owns every language-server policy value: the detection walk
@@ -153,11 +148,6 @@ func Decode(data []byte) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
-	explicit, err := cleanFieldsPresent(data)
-	if err != nil {
-		return Config{}, fmt.Errorf("decode config fields: %w", err)
-	}
-	cfg.cleanExplicit = explicit
 	// Zero values mean "use the embedded default", so fill defaults
 	// before enforcing invariants: a partially populated user config
 	// with no clean: section stays valid.
@@ -166,36 +156,6 @@ func Decode(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
-}
-
-// cleanFieldsPresent returns the clean keys specified in the source YAML.
-// Normalization intentionally erases zero values, so this small provenance
-// map is required to let an explicit Pan setting outrank legacy compatibility
-// settings that happen to equal a Pan default.
-func cleanFieldsPresent(data []byte) (map[string]bool, error) {
-	var document yaml.Node
-	if err := yaml.Unmarshal(data, &document); err != nil {
-		return nil, err
-	}
-	fields := make(map[string]bool)
-	if len(document.Content) == 0 {
-		return fields, nil
-	}
-	root := document.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return fields, nil
-	}
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value != "clean" || root.Content[i+1].Kind != yaml.MappingNode {
-			continue
-		}
-		clean := root.Content[i+1]
-		for j := 0; j+1 < len(clean.Content); j += 2 {
-			fields[clean.Content[j].Value] = true
-		}
-		return fields, nil
-	}
-	return fields, nil
 }
 
 func (c Config) validate() error {

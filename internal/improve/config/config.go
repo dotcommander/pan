@@ -24,7 +24,8 @@ type Config struct {
 	Provider           string         `yaml:"provider" json:"provider"`
 	BaseURL            string         `yaml:"base_url" json:"base_url"`
 	APIKeyEnv          string         `yaml:"api_key_env" json:"api_key_env"`
-	AuthHeader         string         `yaml:"auth_header" json:"auth_header"`
+	AuthHeader         string         `yaml:"auth_header" json:"-"`
+	AuthHeaderEnv      string         `yaml:"auth_header_env" json:"auth_header_env"`
 	Model              string         `yaml:"model" json:"model"`
 	BranchPrefix       string         `yaml:"branch_prefix" json:"branch_prefix"`
 	StateDir           string         `yaml:"state_dir" json:"state_dir"`

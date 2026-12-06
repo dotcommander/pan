@@ -182,33 +182,6 @@ func (s Service) Overview(ctx context.Context, root string) (analyze.Snapshot, s
 	return snap, scan.Overview(snap), nil
 }
 
-// Risks derives the deterministic risk-ranked review queue. top > 0 caps
-// the returned file list; lanes always reflect every scored file.
-func (s Service) Risks(ctx context.Context, root string, top int) (analyze.Snapshot, scan.RiskReport, error) {
-	snap, err := s.Snapshot(ctx, root)
-	if err != nil {
-		return analyze.Snapshot{}, scan.RiskReport{}, err
-	}
-	risks, err := scan.Risk(ctx, snap, top)
-	if err != nil {
-		return analyze.Snapshot{}, scan.RiskReport{}, err
-	}
-	return snap, risks, nil
-}
-
-// Surface extracts the public-surface inventory from bounded Go source reads.
-func (s Service) Surface(ctx context.Context, root string, top int) (analyze.Snapshot, scan.SurfaceReport, error) {
-	snap, err := s.Snapshot(ctx, root)
-	if err != nil {
-		return analyze.Snapshot{}, scan.SurfaceReport{}, err
-	}
-	surface, err := scan.Surface(ctx, snap, top)
-	if err != nil {
-		return analyze.Snapshot{}, scan.SurfaceReport{}, err
-	}
-	return snap, surface, nil
-}
-
 // Graph extracts the structural view over the snapshot's directed evidence
 // graph: degree-ranked hubs and strongly connected cycles.
 func (s Service) Graph(ctx context.Context, root string, top int) (analyze.Snapshot, scan.GraphReport, error) {
@@ -221,27 +194,6 @@ func (s Service) Graph(ctx context.Context, root string, top int) (analyze.Snaps
 		return analyze.Snapshot{}, scan.GraphReport{}, err
 	}
 	return snap, report, nil
-}
-
-// Effects extracts side-effect and trust-boundary leads from bounded Go
-// source reads.
-func (s Service) Effects(ctx context.Context, root string, top int) (analyze.Snapshot, scan.EffectsReport, error) {
-	return s.EffectsWithOptions(ctx, root, scan.EffectsOptions{Limit: top})
-}
-
-// EffectsWithOptions extracts selected side-effect and trust-boundary leads
-// from one bounded snapshot.
-func (s Service) EffectsWithOptions(ctx context.Context, root string, options scan.EffectsOptions) (analyze.Snapshot, scan.EffectsReport, error) {
-	snap, err := s.Snapshot(ctx, root)
-	if err != nil {
-		return analyze.Snapshot{}, scan.EffectsReport{}, err
-	}
-	effects, err := scan.EffectsWithOptions(ctx, snap, options)
-	if err != nil {
-		return analyze.Snapshot{}, scan.EffectsReport{}, err
-	}
-	scoreEffects(&effects, snap)
-	return snap, effects, nil
 }
 
 // Hygiene inspects git worktree drift, degrading to snapshot-derived counts
@@ -268,6 +220,9 @@ func (s Service) Changes(ctx context.Context, root string, days, top int) (analy
 // range. The snapshot supplies the standard evidence envelope; the overlay
 // itself comes from parsed hunks and outlined revisions.
 func (s Service) StructuralDiff(ctx context.Context, root, rev string, top int) (analyze.Snapshot, scan.DiffReport, error) {
+	if err := scan.ValidateDiffRange(rev); err != nil {
+		return analyze.Snapshot{}, scan.DiffReport{}, err
+	}
 	snap, err := s.Snapshot(ctx, root)
 	if err != nil {
 		return analyze.Snapshot{}, scan.DiffReport{}, err
@@ -386,17 +341,6 @@ func loadReviewPatterns(path string) (*scan.CustomPatterns, error) {
 		return nil, err
 	}
 	return &catalog, nil
-}
-
-// ReviewDocument composes the deterministic audit report and projects it
-// into the versioned machine document shared by `review report --json` and
-// the agent report operation.
-func (s Service) ReviewDocument(ctx context.Context, root string, top int) (analyze.Snapshot, review.Document, error) {
-	snap, report, err := s.ReviewReport(ctx, root, top)
-	if err != nil {
-		return analyze.Snapshot{}, review.Document{}, err
-	}
-	return snap, review.NewDocument(top, report), nil
 }
 
 // Doctor runs one bounded analysis pass and derives the deterministic

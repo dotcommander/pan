@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/gitexec"
 	"github.com/dotcommander/pan/internal/ownedprocess"
 )
@@ -90,8 +91,15 @@ func Doctor(ctx context.Context, root string, snap analyze.Snapshot, configSourc
 	if !report.Git.Available {
 		report.Warnings = append(report.Warnings, "git is unavailable or the root is not a work tree; hygiene and changes packets degrade to snapshot-derived evidence")
 	}
+	var repoLocalErr bool
+	if root != "" {
+		if _, err := config.LoadRepoLocal(root); err != nil {
+			repoLocalErr = true
+			report.Warnings = append(report.Warnings, fmt.Sprintf("repository-local %s is invalid: %v", config.RepoLocalFileName, err))
+		}
+	}
 	report.Warnings = sortedUniqueWarnings(report.Warnings)
-	degraded := !report.Analysis.Complete || nonInfoDiagnostics > 0 || !report.Git.Available
+	degraded := !report.Analysis.Complete || nonInfoDiagnostics > 0 || !report.Git.Available || repoLocalErr
 	if degraded {
 		report.Status = doctorStatusDegraded
 	} else {

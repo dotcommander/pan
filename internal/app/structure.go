@@ -14,11 +14,16 @@ import (
 // audit selectors. A non-nil override replaces the configured (or
 // repo-local) structure policy wholesale, so CLI boundary flags win.
 func (s Service) StructureWithOptions(ctx context.Context, root string, options AuditOptions, override *config.StructureRules) (analyze.Snapshot, scan.StructureReport, error) {
-	snap, filtered, err := s.auditSnapshot(ctx, root, options)
+	if err := options.Validate(); err != nil {
+		return analyze.Snapshot{}, scan.StructureReport{}, err
+	}
+	cfg := s.sourceAnalysisConfig(ctx, root)
+	snap, err := s.buildSnapshot(ctx, root, cfg)
 	if err != nil {
 		return analyze.Snapshot{}, scan.StructureReport{}, err
 	}
-	rules := s.sourceAnalysisConfig(ctx, root).Structure
+	filtered := filterAuditSnapshot(snap, options)
+	rules := cfg.Structure
 	if override != nil {
 		if err := override.Validate(); err != nil {
 			return analyze.Snapshot{}, scan.StructureReport{}, fmt.Errorf("structure override: %w", err)

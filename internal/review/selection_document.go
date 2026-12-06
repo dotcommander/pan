@@ -332,6 +332,9 @@ func (v *selectionItemValidator) validateInput(input ReadItem, position int) err
 	if !ValidIdentity(input.EvidenceID) {
 		return fmt.Errorf("selection item %d has a malformed evidence identity", position)
 	}
+	if !matchesEvidenceIdentity(input) {
+		return fmt.Errorf("selection item %d has mismatched evidence identity", position)
+	}
 	if input.Score < 0 {
 		return fmt.Errorf("selection item %d has a negative score", position)
 	}
@@ -401,8 +404,7 @@ func compareRecomputedSelection(doc SelectionDocument, options Options) error {
 		}
 		projected := cloneReadItem(item.Input)
 		projected.Rank = item.SelectedRank
-		projected.EvidenceID = EvidenceIdentity(projected)
-		projected.Lane = CullDispositions([]ReadItem{projected})[0].Lane
+		projected.Lane = expected.Report.ReadQueue[selected].Lane
 		if !equalReadInput(projected, expected.Report.ReadQueue[selected]) {
 			return fmt.Errorf("selected rank %d does not match report queue", item.SelectedRank)
 		}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,9 +90,22 @@ func New(cfg Config) (*Client, error) {
 	if strings.ContainsAny(auth, "\r\n") {
 		return nil, errors.New("provider authorization contains a line break")
 	}
+	if strings.HasPrefix(endpoint, "http://") && (cfg.APIKey != "" || auth != "") {
+		if u, parseErr := url.Parse(endpoint); parseErr != nil || !isLoopbackHost(u.Hostname()) {
+			return nil, errors.New("provider requires https:// for non-loopback endpoints when credentials are configured")
+		}
+	}
 	return &Client{endpoint: endpoint, provider: provider, model: cfg.Model, authorization: auth, apiKey: cfg.APIKey,
 		timeout: cfg.Timeout, limit: cfg.MaxResponseBytes, maxRetries: cfg.ProviderMaxRetries,
 		maxBackoff: cfg.MaxProviderBackoff, rateLimitBackoff: cfg.RateLimitBackoff, http: client}, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func providerEndpoint(name, base string) (provider, endpoint string, err error) {
@@ -192,7 +206,11 @@ func (c *Client) httpError(res *http.Response) *HTTPError {
 	detail := strings.TrimSpace(strings.Join([]string{payload.Error.Status, payload.Error.Message}, ": "))
 	detail = strings.Trim(detail, ": ")
 	detail = strings.Join(strings.Fields(detail), " ")
-	for _, secret := range []string{c.apiKey, c.authorization} {
+	secrets := []string{c.apiKey, c.authorization}
+	if _, tok, ok := strings.Cut(strings.TrimSpace(c.authorization), " "); ok && tok != "" {
+		secrets = append(secrets, tok)
+	}
+	for _, secret := range secrets {
 		if secret != "" {
 			detail = strings.ReplaceAll(detail, secret, "[redacted]")
 		}

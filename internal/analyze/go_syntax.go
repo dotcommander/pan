@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"math"
 	"strings"
 
 	"github.com/dotcommander/pan/internal/config"
@@ -67,12 +66,18 @@ func (s *Snapshot) EnsureGoSyntax(ctx context.Context) error {
 	return nil
 }
 
+const (
+	defaultGoCaptureMaxFiles      = 100_000
+	defaultGoCaptureMaxTotalBytes = 512 << 20
+	defaultGoCaptureMaxNodes      = 1_000_000
+)
+
 // CaptureGo captures the pipeline's Go syntax and root manifests. Other assets
 // remain metadata in CapturedStamps so glob and embed resolution needs no reads.
 func CaptureGo(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
-	cfg.MaxFiles = math.MaxInt
-	cfg.MaxTotalBytes = math.MaxInt64 - 1
-	cfg.MaxNodes = math.MaxInt
+	cfg.MaxFiles = defaultGoCaptureMaxFiles
+	cfg.MaxTotalBytes = defaultGoCaptureMaxTotalBytes
+	cfg.MaxNodes = defaultGoCaptureMaxNodes
 	return build(ctx, root, cfg, false, true)
 }
 

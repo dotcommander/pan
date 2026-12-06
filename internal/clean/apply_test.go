@@ -318,20 +318,25 @@ func TestExecuteFilesystemActionsWithoutPATHTools(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	dir := t.TempDir()
+	rootFS, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rootFS.Close() }()
 	writeTestFile(t, dir, "source", "data")
 	writeTestFile(t, dir, "evil$(touch pwned).txt", "payload")
 
 	ctx := context.Background()
-	if err := executeAction(ctx, dir, Action{Kind: KindMkdir, Target: "archive"}); err != nil {
+	if err := executeAction(ctx, dir, rootFS, Action{Kind: KindMkdir, Target: "archive"}); err != nil {
 		t.Fatalf("mkdir without PATH tools: %v", err)
 	}
-	if _, err := executeMove(dir, Action{Kind: KindMove, Source: "source", Target: "archive/moved"}); err != nil {
+	if _, err := executeMove(dir, rootFS, Action{Kind: KindMove, Source: "source", Target: "archive/moved"}); err != nil {
 		t.Fatalf("move without PATH tools: %v", err)
 	}
-	if _, err := executeMove(dir, Action{Kind: KindMove, Source: "evil$(touch pwned).txt", Target: "archive/evil$(touch pwned).txt"}); err != nil {
+	if _, err := executeMove(dir, rootFS, Action{Kind: KindMove, Source: "evil$(touch pwned).txt", Target: "archive/evil$(touch pwned).txt"}); err != nil {
 		t.Fatalf("move metacharacter path without PATH tools: %v", err)
 	}
-	if err := executeAction(ctx, dir, Action{Kind: KindRemove, Target: "archive/moved"}); err != nil {
+	if err := executeAction(ctx, dir, rootFS, Action{Kind: KindRemove, Target: "archive/moved"}); err != nil {
 		t.Fatalf("remove without PATH tools: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "archive", "moved")); !os.IsNotExist(err) {

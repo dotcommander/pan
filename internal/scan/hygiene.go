@@ -55,8 +55,14 @@ func Hygiene(ctx context.Context, root string, snap analyze.Snapshot) HygieneRep
 	if err != nil {
 		return hygieneFallback(snap, err)
 	}
-	untracked, _ := gitUntrackedPaths(ctx, root)
-	ignored, _ := gitIgnoredPaths(ctx, root)
+	untracked, err := gitUntrackedPaths(ctx, root)
+	if err != nil {
+		return hygieneFallback(snap, err)
+	}
+	ignored, err := gitIgnoredPaths(ctx, root)
+	if err != nil {
+		return hygieneFallback(snap, err)
+	}
 
 	report.Counts = HygieneCounts{
 		Tracked:       len(tracked),

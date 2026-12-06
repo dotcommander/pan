@@ -38,12 +38,26 @@ func runContextInit(directory string, force, noHook, noConfig bool) (ContextInit
 }
 
 func writeContextHook(root string, force bool, result *ContextInitResult) error {
-	hooks := filepath.Join(root, ".git", "hooks")
-	if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
+	gitDir := filepath.Join(root, ".git")
+	gitInfo, err := os.Lstat(gitDir)
+	if os.IsNotExist(err) {
 		result.Skipped = append(result.Skipped, "post-commit (not a git repository)")
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return fmt.Errorf("inspect git directory: %w", err)
+	}
+	if !gitInfo.IsDir() || gitInfo.Mode()&os.ModeSymlink != 0 {
+		result.Skipped = append(result.Skipped, "post-commit (.git is not a directory)")
+		return nil
+	}
+	hooks := filepath.Join(gitDir, "hooks")
+	if hooksInfo, hooksErr := os.Lstat(hooks); hooksErr == nil {
+		if !hooksInfo.IsDir() || hooksInfo.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to write post-commit hook: %s is not a real directory", hooks)
+		}
+	} else if !os.IsNotExist(hooksErr) {
+		return fmt.Errorf("inspect git hooks directory: %w", hooksErr)
 	}
 	if err := os.MkdirAll(hooks, 0o750); err != nil {
 		return fmt.Errorf("create git hooks directory: %w", err)

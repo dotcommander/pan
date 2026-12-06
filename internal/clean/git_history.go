@@ -16,6 +16,9 @@ import (
 // Deletion evidence has its own commit window. Staleness searches as far back
 // as necessary, independently of the deletion window.
 func (g *gitInfo) loadHistory(ctx context.Context, root string, opts Options, files []FileInfo) {
+	if !g.available || !g.insideRepo {
+		return
+	}
 	g.loadStaleness(ctx, root, opts, files)
 	_ = gitHistory(ctx, root, []string{"--all", "--no-merges", "-n", strconv.Itoa(opts.Rules.MaxHistoryCommits)}, func(_ time.Time, status, path string) bool {
 		if status == "D" {

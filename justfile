@@ -32,7 +32,7 @@ fmt:
 
 # Check Go formatting without modifying files.
 fmt-check:
-    @test -z "$(gofmt -l cmd internal tools)" || (echo "Unformatted files found:\n$$(gofmt -l cmd internal tools)" && exit 1)
+    @files="$(gofmt -l cmd internal tools)" && { test -z "$files" || { printf 'Unformatted files found:\n%s\n' "$files"; exit 1; }; }
 
 # Clean build artifacts.
 clean:

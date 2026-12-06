@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -80,17 +81,37 @@ type RepoLocalConfig struct {
 // RepoLocalFileName is the repository-local configuration file name.
 const RepoLocalFileName = ".pan.yaml"
 
+const maxRepoLocalConfigBytes = 1 << 20
+
 // LoadRepoLocal reads <root>/.pan.yaml. It returns (nil, nil) when the file
-// does not exist and an error when it exists but is malformed, so callers can
-// distinguish "no overlay" from "overlay rejected".
+// does not exist and an error when it exists but is malformed, oversized, or
+// not a regular file, so callers can distinguish "no overlay" from "overlay rejected".
 func LoadRepoLocal(root string) (*RepoLocalConfig, error) {
 	path := filepath.Join(root, RepoLocalFileName)
-	data, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", RepoLocalFileName, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file", RepoLocalFileName)
+	}
+	f, err := os.Open(path)
+	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", RepoLocalFileName, err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxRepoLocalConfigBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", RepoLocalFileName, err)
+	}
+	if len(data) > maxRepoLocalConfigBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", RepoLocalFileName, maxRepoLocalConfigBytes)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return &RepoLocalConfig{}, nil
 	}
 	var local RepoLocalConfig
 	if err := yamlUnmarshalStrict(data, &local); err != nil {

@@ -63,7 +63,11 @@ func (o ImproveProviderOptions) transportConfig(timeout time.Duration) (provider
 			return provider.Config{}, fmt.Errorf("provider API key environment variable %q is empty", o.APIKeyEnv)
 		}
 	}
-	return provider.Config{Provider: o.Provider, BaseURL: o.BaseURL, APIKey: apiKey, AuthHeader: o.AuthHeader, Model: o.Model, Timeout: timeout,
+	authHeader := o.AuthHeader
+	if authHeader == "" && o.Config.AuthHeaderEnv != "" {
+		authHeader = os.Getenv(o.Config.AuthHeaderEnv)
+	}
+	return provider.Config{Provider: o.Provider, BaseURL: o.BaseURL, APIKey: apiKey, AuthHeader: authHeader, Model: o.Model, Timeout: timeout,
 		ProviderMaxRetries: o.Config.ProviderMaxRetries, MaxProviderBackoff: o.Config.ProviderMaxBackoff, RateLimitBackoff: o.Config.ProviderRateLimitBackoff}, nil
 }
 

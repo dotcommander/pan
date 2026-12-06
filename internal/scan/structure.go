@@ -112,9 +112,6 @@ func Structure(_ context.Context, snap analyze.Snapshot, rules config.StructureR
 	}
 	exported := exportedCounts(snap.Symbols)
 	boundaries := compileBoundaries(rules, files)
-	byPath := make([]boundary, len(boundaries))
-	copy(byPath, boundaries)
-	_ = byPath
 	report := StructureReport{
 		SchemaVersion: "pan.structure/v1",
 		Entries:       structureEntries(snap, rules, files),
