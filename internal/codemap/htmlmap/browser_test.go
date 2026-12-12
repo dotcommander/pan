@@ -27,6 +27,10 @@ func TestOfflineBrowserInteractions(t *testing.T) {
 			Name: fmt.Sprintf("Function%d", i), Line: i, Kind: "func", Exported: true,
 		})
 	}
+	files[1].Symbols = []codemap.StructuredSymbol{
+		{Name: "OtherExport", Line: 1, Kind: "func", Exported: true},
+		{Name: "privateHelper", Line: 2, Kind: "func"},
+	}
 	env := fixture()
 	env.Result = artifact{ArtifactSchemaVersion: 1, Kind: "html-map",
 		Map: codemap.StructuredOutput{SchemaVersion: 2, Files: files},

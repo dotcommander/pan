@@ -128,7 +128,10 @@
   }
   function entries() {
     const found = [];
-    for (const file of files) for (const symbol of file.symbols || []) found.push({ file, symbol });
+    for (const file of files) for (const symbol of file.symbols || []) found.push({
+      file, symbol, searchFields: [symbol.name, symbol.receiver, symbol.signature, file.path]
+        .map(value => (value || '').toLowerCase()),
+    });
     return found.sort((a, b) => compare(a.file.path, b.file.path) ||
       (a.symbol.line || 0) - (b.symbol.line || 0) ||
       compare(a.symbol.kind, b.symbol.kind) || compare(a.symbol.name, b.symbol.name));
@@ -167,15 +170,19 @@
     element.addEventListener('click', () => showDetails(file, symbol));
     return element;
   }
+  let visibleButtons = new Map();
+  let pendingRender = null;
   function renderSymbols() {
-    symbolsHost.replaceChildren();
+    if (pendingRender !== null) {
+      cancelAnimationFrame(pendingRender);
+      pendingRender = null;
+    }
     const query = search.value.toLowerCase();
     const searching = query.length > 0;
-    const matches = allSymbols.filter(({file, symbol}) => {
+    const matches = allSymbols.filter(({file, symbol, searchFields}) => {
       if (exported.checked && !symbol.exported) return false;
-      if (searching) return [symbol.name, symbol.receiver, symbol.signature, file.path]
-        .some(value => (value || '').toLowerCase().includes(query));
-      return activeFile?.path === file.path;
+      if (searching) return searchFields.some(value => value.includes(query));
+      return activeFile ? activeFile.path === file.path : exported.checked;
     });
     setHeading(headings.symbols, 'Symbols', matches.length);
     const firstPage = matches.slice(0, SYMBOL_PAGE_SIZE);
@@ -183,14 +190,27 @@
       selectedSymbol = null;
       detailsHost.replaceChildren(detailsPrompt);
     }
-    if (!matches.length) symbolsHost.append(text('p', 'No matching embedded symbols in this view.'));
     let shown = 0;
     const more = text('button', 'Show more symbols');
     more.type = 'button';
     more.addEventListener('click', () => appendPage(matches.slice(shown, shown + SYMBOL_PAGE_SIZE)));
     function appendPage(page) {
-      const controls = page.map(({file, symbol}) => symbolButton(file, symbol));
-      symbolsHost.append(...controls);
+      const controls = page.map(({file, symbol}) => {
+        const control = visibleButtons.get(symbol) || symbolButton(file, symbol);
+        visibleButtons.set(symbol, control);
+        return control;
+      });
+      if (!shown) {
+        const keep = new Set(controls);
+        for (const child of [...symbolsHost.children]) if (!keep.has(child)) child.remove();
+        visibleButtons = new Map(page.map(({symbol}, index) => [symbol, controls[index]]));
+      }
+      let cursor = shown ? more : symbolsHost.firstElementChild;
+      for (const control of controls) {
+        if (control === cursor) cursor = cursor.nextElementSibling;
+        else symbolsHost.insertBefore(control, cursor);
+      }
+      if (!matches.length) symbolsHost.append(text('p', 'No matching embedded symbols in this view.'));
       const continuing = shown > 0;
       shown += controls.length;
       if (shown < matches.length) symbolsHost.append(more);
@@ -213,7 +233,12 @@
       search.value = ''; renderSymbols(); search.blur();
     }
   });
-  search.addEventListener('input', renderSymbols);
+  search.addEventListener('input', () => {
+    if (pendingRender === null) pendingRender = requestAnimationFrame(() => {
+      pendingRender = null;
+      renderSymbols();
+    });
+  });
   exported.addEventListener('change', renderSymbols);
   renderGroups(); renderFiles(); renderSymbols();
 })();

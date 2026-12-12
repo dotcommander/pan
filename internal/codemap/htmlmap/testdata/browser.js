@@ -7,6 +7,21 @@
   }
   try {
     const select = selector => document.querySelector(selector);
+    const frames = new Map();
+    let frameID = 0;
+    window.requestAnimationFrame = callback => { frames.set(++frameID, callback); return frameID; };
+    window.cancelAnimationFrame = id => frames.delete(id);
+    function flushFrames() {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      callbacks.forEach(callback => callback());
+    }
+    const exported = select('#exported');
+    exported.checked = true;
+    exported.dispatchEvent(new Event('change'));
+    check(select('#search-status').textContent.includes('300 of 302'), 'exports without a file were not global');
+    exported.checked = false;
+    exported.dispatchEvent(new Event('change'));
     const group = select('#groups button');
     const edge = select('path.edge');
     group.focus();
@@ -26,11 +41,17 @@
     check(select('#details h4').textContent === 'Function301', 'wrong final symbol');
     select('#files button:last-child').click();
     check(!select('#details h4'), 'stale details after switching files');
+    exported.checked = true;
+    exported.dispatchEvent(new Event('change'));
+    check(select('#search-status').textContent.includes('1 of 1'), 'selected file did not scope exports');
+    exported.checked = false;
+    exported.dispatchEvent(new Event('change'));
 
     const search = select('#search');
     function query(value) {
       search.value = value;
       search.dispatchEvent(new Event('input'));
+      flushFrames();
     }
     query('Function');
     select('#symbols button:last-child').click();
@@ -45,18 +66,28 @@
     query('');
     check(!select('#details h4') && !select('#symbols button'), 'clearing search ignored the current file');
     query('Function2');
-    select('#symbols button').click();
+    const retained = select('#symbols button');
+    retained.focus();
+    retained.click();
     query('Function2');
+    check(select('#symbols button') === retained, 'unchanged symbol button was replaced');
+    check(document.activeElement === retained, 'unchanged symbol lost focus');
     check(select('#details h4'), 'lost details while the symbol was visible');
+    search.value = 'Other';
+    search.dispatchEvent(new Event('input'));
+    search.value = 'Function2';
+    search.dispatchEvent(new Event('input'));
+    check(frames.size === 1, 'search input was not coalesced');
+    check(select('#symbols button') === retained, 'search rendered before the frame');
+    flushFrames();
+    check(select('#symbols button') === retained, 'coalesced search did not use final value');
     query('no such symbol');
     check(!select('#details h4'), 'stale details after filtering');
 
-    const frames = [];
-    window.requestAnimationFrame = callback => frames.push(callback);
     window.dispatchEvent(new Event('resize'));
     window.dispatchEvent(new Event('resize'));
-    check(frames.length === 1, 'resize was not coalesced');
-    frames[0]();
+    check(frames.size === 1, 'resize was not coalesced');
+    flushFrames();
     check(edge === select('path.edge') && edge.getAttribute('d'), 'resize replaced the edge');
     result.textContent = 'passed';
   } catch (error) {
