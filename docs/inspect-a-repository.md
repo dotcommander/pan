@@ -28,7 +28,7 @@ Use `pan scan checks --list` to discover built-in checks. For example, `pan scan
 
 ## Trace a function before editing
 
-Run this example from a Pan source checkout to trace a change to the structure scanner.
+Run this example from a Pan source checkout to trace a change to the structure scanner. The default capture limit is too low for this example. Use `pan config init` if you do not already have a [configuration file](configuration-and-guardrails.md#inspect-configuration-first). Set the top-level `max_nodes` to `50000` in that file, then run `pan config validate`.
 
 ```sh
 pan --repo . --exclude-path .work review trace \
