@@ -19,6 +19,17 @@ func TestDiagramRejectsOmittedLoopPhase(t *testing.T) {
 	require.Empty(t, html)
 }
 
+func TestDiagramRejectsContradictoryLoopScope(t *testing.T) {
+	t.Parallel()
+	s := &spec.Spec{
+		Phases: []spec.Phase{{Name: "Build", Scope: spec.PhaseScopeOnceAfter}},
+		Loop:   &spec.Loop{BodyPhases: []string{"Build"}},
+	}
+	html, err := render.ToBytes(s, "")
+	require.ErrorContains(t, err, `has scope "once-after" but loop assigns it "per-iteration"`)
+	require.Empty(t, html)
+}
+
 func TestDiagramForkBranchStyles(t *testing.T) {
 	t.Parallel()
 	fork := &spec.Fork{Gate: "Save?", Branches: []spec.Branch{

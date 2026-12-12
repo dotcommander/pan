@@ -752,38 +752,6 @@ func excluded(path string, names []string) bool {
 	return false
 }
 
-// LanguageForPath returns the public analysis language identifier selected for path.
-func LanguageForPath(path string) string {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".go":
-		return LanguageGo
-	case ".c", ".h":
-		return LanguageC
-	case ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx":
-		return LanguageCpp
-	case ".java":
-		return LanguageJava
-	case ".php":
-		return LanguagePhp
-	case ".py":
-		return LanguagePython
-	case ".rb":
-		return LanguageRuby
-	case ".rs":
-		return LanguageRust
-	case ".ts":
-		return LanguageTypescript
-	case ".tsx":
-		return LanguageTsx
-	case ".js", ".mjs", ".cjs":
-		return LanguageJavascript
-	case ".jsx":
-		return LanguageJsx
-	default:
-		return LanguageUnknown
-	}
-}
-
 func generated(path string) bool {
 	return strings.HasSuffix(path, ".gen.go") || strings.HasSuffix(path, "_generated.go")
 }

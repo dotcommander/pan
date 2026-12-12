@@ -12,6 +12,7 @@
   const symbolsHost = document.getElementById('symbols');
   const detailsHost = document.getElementById('details');
   const detailsPrompt = detailsHost.firstElementChild;
+  const selectionStatus = document.getElementById('selection-status');
   const neighborsHost = document.getElementById('neighbors');
   const search = document.getElementById('search');
   const exported = document.getElementById('exported');
@@ -64,17 +65,15 @@
     for (const item of items) ul.append(item);
     host.append(ul);
   }
-  function showNeighbors(id, byID, edges) {
+  function showNeighbors(id, byID, { outgoing, incoming, omitted }) {
     const node = byID.get(id);
-    const outgoing = edges.filter(edge => edge.from === id);
-    const incoming = edges.filter(edge => edge.to === id);
     neighborsHost.replaceChildren(text('h3', `${node.directory} · ${node.language}`));
     neighborsHost.append(text('p', `${(node.package_names || []).join(', ') || 'No recorded package name'} · ${(node.file_paths || []).length} selected files`));
     for (const [heading, matches, target] of [
       ['Imports in this map', outgoing, 'to'], ['Imported by in this map', incoming, 'from']
     ]) {
       neighborsHost.append(text('h4', heading));
-      const sorted = [...matches].sort((a, b) =>
+      const sorted = matches.map(record => record.edge).sort((a, b) =>
         compare(byID.get(a[target]).directory, byID.get(b[target]).directory) ||
         compare(byID.get(a[target]).language, byID.get(b[target]).language));
       appendList(neighborsHost, sorted.map(edge => {
@@ -82,9 +81,8 @@
         return evidenceItem(peer.directory, peer.language, edge.evidence_files);
       }), 'None observed among selected groups');
     }
-    const omitted = (graph.omitted_targets || []).filter(item => item.from === id)
-      .sort((a, b) => compare(a.target_directory, b.target_directory));
     if (omitted.length) {
+      omitted.sort((a, b) => compare(a.target_directory, b.target_directory));
       neighborsHost.append(text('h4', 'Resolved targets omitted by selection'));
       appendList(neighborsHost, omitted.map(item =>
         evidenceItem(item.target_directory, item.reason, item.evidence_files)), '');
@@ -138,7 +136,16 @@
   }
   const allSymbols = entries();
   function showDetails(file, symbol) {
+    if (selectedSymbol === symbol) return;
+    visibleButtons.get(selectedSymbol)?.setAttribute('aria-pressed', 'false');
     selectedSymbol = symbol;
+    if (!symbol) {
+      detailsHost.replaceChildren(detailsPrompt);
+      selectionStatus.textContent = '';
+      return;
+    }
+    visibleButtons.get(symbol).setAttribute('aria-pressed', 'true');
+    selectionStatus.textContent = `Selected ${symbol.name}, ${file.path}:${symbol.line || '?'}.`;
     detailsHost.replaceChildren();
     detailsHost.append(text('h4', symbol.name));
     const rows = [];
@@ -159,15 +166,14 @@
     detailsHost.append(dl);
   }
   function symbolButton(file, symbol) {
-    const element = document.createElement('button');
-    element.type = 'button';
+    const element = button('', () => showDetails(file, symbol), false);
+    element.setAttribute('aria-controls', 'details');
     const name = text('span', symbol.name); name.className = 'sym-name';
     const meta = document.createElement('span'); meta.className = 'sym-meta';
     const kind = text('span', symbol.kind); kind.className = 'badge';
     const loc = text('span', `${file.path}:${symbol.line || '?'}`); loc.className = 'sym-loc';
     meta.append(kind, loc);
     element.append(name, meta);
-    element.addEventListener('click', () => showDetails(file, symbol));
     return element;
   }
   let visibleButtons = new Map();
@@ -187,8 +193,7 @@
     setHeading(headings.symbols, 'Symbols', matches.length);
     const firstPage = matches.slice(0, SYMBOL_PAGE_SIZE);
     if (selectedSymbol && !firstPage.some(entry => entry.symbol === selectedSymbol)) {
-      selectedSymbol = null;
-      detailsHost.replaceChildren(detailsPrompt);
+      showDetails(null, null);
     }
     let shown = 0;
     const more = text('button', 'Show more symbols');
@@ -197,7 +202,7 @@
     function appendPage(page) {
       const controls = page.map(({file, symbol}) => {
         const control = visibleButtons.get(symbol) || symbolButton(file, symbol);
-        visibleButtons.set(symbol, control);
+        if (shown) visibleButtons.set(symbol, control);
         return control;
       });
       if (!shown) {

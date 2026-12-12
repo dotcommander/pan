@@ -103,12 +103,17 @@
     }
     host.replaceChildren(container);
 
+    const incident = new Map(nodes.map(node => [node.id, { outgoing: [], incoming: [], omitted: [] }]));
+    for (const item of data.omitted_targets || []) incident.get(item.from)?.omitted.push(item);
     const paths = edges.map(edge => {
       const path = document.createElementNS(svgNS, 'path');
       path.classList.add('edge');
       path.setAttribute('marker-end', `url(#${ARROWS.base})`);
       svg.append(path);
-      return { edge, path };
+      const record = { edge, path };
+      incident.get(edge.from).outgoing.push(record);
+      incident.get(edge.to).incoming.push(record);
+      return record;
     });
 
     function layoutEdges() {
@@ -123,21 +128,25 @@
         path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
       }
     }
+    function highlight(id, enabled) {
+      const { outgoing, incoming } = incident.get(id);
+      function mark(path, direction) {
+        path.classList.toggle(direction, enabled);
+        path.setAttribute('marker-end', `url(#${enabled ? ARROWS[direction] : ARROWS.base})`);
+      }
+      for (const { path } of outgoing) mark(path, 'outgoing');
+      // Self-imports appear in both lists but use the outgoing marker.
+      for (const { edge, path } of incoming) if (edge.from !== id) mark(path, 'incoming');
+    }
     function select(id) {
       if (selectedID === id) return;
       buttons.get(selectedID)?.setAttribute('aria-pressed', 'false');
       buttons.get(id).setAttribute('aria-pressed', 'true');
+      if (selectedID === null) svg.classList.add('has-selection');
+      else highlight(selectedID, false);
       selectedID = id;
-      for (const { edge, path } of paths) {
-        const outgoing = edge.from === id;
-        const incoming = !outgoing && edge.to === id;
-        path.classList.toggle('outgoing', outgoing);
-        path.classList.toggle('incoming', incoming);
-        path.classList.toggle('dim', !outgoing && !incoming);
-        const arrow = outgoing ? ARROWS.outgoing : incoming ? ARROWS.incoming : ARROWS.base;
-        path.setAttribute('marker-end', `url(#${arrow})`);
-      }
-      onSelect(id, byID, edges);
+      highlight(id, true);
+      onSelect(id, byID, incident.get(id));
     }
     if (!nodes.length) {
       host.classList.add('empty');

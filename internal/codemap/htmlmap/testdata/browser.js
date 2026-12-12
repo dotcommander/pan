@@ -23,11 +23,16 @@
     exported.checked = false;
     exported.dispatchEvent(new Event('change'));
     const group = select('#groups button');
-    const edge = select('path.edge');
+    const [edge, loop] = document.querySelectorAll('path.edge');
+    loop.style.transition = 'none';
+    const mutations = new MutationObserver(() => {});
+    mutations.observe(loop, { attributes: true });
+    const announcement = select('#selection-status');
     group.focus();
     group.click();
     check(document.activeElement === group, 'group lost keyboard focus');
     check(edge === select('path.edge') && edge.classList.contains('outgoing'), 'selection replaced the edge');
+    check(!mutations.takeRecords().length && getComputedStyle(loop).opacity === '0.15', 'unrelated edge was touched or not dimmed');
     const file = select('#files button');
     file.focus();
     file.click();
@@ -37,10 +42,17 @@
     check(select('#search-status').textContent.includes('301 of 301'), 'last symbol was omitted');
     const last = select('#symbols button:last-child');
     check(document.activeElement === last, 'pagination lost focus');
+    check(last.getAttribute('aria-controls') === 'details' && last.getAttribute('aria-pressed') === 'false', 'missing symbol state');
+    const first = select('#symbols button');
+    first.click();
+    check(first.getAttribute('aria-pressed') === 'true', 'first symbol not pressed');
     last.click();
+    check(first.getAttribute('aria-pressed') === 'false' && last.getAttribute('aria-pressed') === 'true', 'symbol selection did not move');
+    check(announcement.getAttribute('role') === 'status' && announcement.textContent.includes('Function301'), 'missing selection announcement');
     check(select('#details h4').textContent === 'Function301', 'wrong final symbol');
     select('#files button:last-child').click();
     check(!select('#details h4'), 'stale details after switching files');
+    check(last.getAttribute('aria-pressed') === 'false' && !announcement.textContent && !select('#symbols [aria-pressed="true"]'), 'selection did not reset');
     exported.checked = true;
     exported.dispatchEvent(new Event('change'));
     check(select('#search-status').textContent.includes('1 of 1'), 'selected file did not scope exports');
@@ -59,7 +71,14 @@
     expanded.click();
     file.click();
     check(select('#symbols button:last-child') === expanded, 'file change collapsed global search');
+    group.nextElementSibling.click();
+    check(edge.classList.contains('incoming') && !edge.classList.contains('outgoing'), 'edge direction did not reverse');
+    check(loop === select('path.edge:last-child') && !mutations.takeRecords().length, 'group switch touched unrelated path');
+    mutations.disconnect();
     select('#groups button:last-child').click();
+    check(loop.classList.contains('outgoing') && !loop.classList.contains('incoming') && loop.getAttribute('marker-end') === 'url(#pan-arrow-out)', 'wrong self-edge direction');
+    check(document.querySelectorAll('#neighbors li strong').length === 2, 'self-edge missing from neighbor lists');
+    check(edge.getAttribute('marker-end') === 'url(#pan-arrow)' && !edge.classList.contains('incoming'), 'previous edge not reset');
     check(select('#symbols button:last-child') === expanded, 'group change collapsed global search');
     check(select('#details h4')?.textContent === 'Function301', 'global selection lost');
     select('#files button').click();
@@ -72,7 +91,7 @@
     query('Function2');
     check(select('#symbols button') === retained, 'unchanged symbol button was replaced');
     check(document.activeElement === retained, 'unchanged symbol lost focus');
-    check(select('#details h4'), 'lost details while the symbol was visible');
+    check(select('#details h4') && retained.getAttribute('aria-pressed') === 'true', 'lost visible symbol selection');
     search.value = 'Other';
     search.dispatchEvent(new Event('input'));
     search.value = 'Function2';
@@ -82,7 +101,7 @@
     flushFrames();
     check(select('#symbols button') === retained, 'coalesced search did not use final value');
     query('no such symbol');
-    check(!select('#details h4'), 'stale details after filtering');
+    check(!select('#details h4') && !announcement.textContent && retained.getAttribute('aria-pressed') === 'false', 'stale selection after filtering');
 
     window.dispatchEvent(new Event('resize'));
     window.dispatchEvent(new Event('resize'));

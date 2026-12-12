@@ -78,6 +78,10 @@ h1 {
   line-height: 1.2;
 }
 
+.spec-card { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 1rem; color: inherit; text-decoration: none; background: var(--bg-phase); }
+.spec-card:hover { border-color: var(--blue-edge); }
+.muted { color: var(--text-muted); font-family: var(--font-mono); font-size: .8rem; }
+
 .breadcrumb {
   color: var(--text-muted);
   font-size: var(--text-xs);

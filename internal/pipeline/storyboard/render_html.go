@@ -57,7 +57,7 @@ const htmlPage = `<!doctype html>
 <meta name="generator" content="Pan storyboard">
 <title>{{.Title}} storyboard</title>
 <style>
-:root{color-scheme:dark;--bg:#080a0f;--panel:#0d131d;--panel-2:#111927;--ink:#f3f6fb;--muted:#9aa7b8;--line:#263244;--accent:#62a8ff;--warn:#f2b84b;--ok:#5ec38b;--risk:#ef6f6c;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+:root{color-scheme:dark;--bg:#080a0f;--panel:#0d131d;--panel-2:#111927;--ink:#f3f6fb;--muted:#9aa7b8;--line:#263244;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
 main{width:min(1180px,100%);margin:0 auto;padding:28px 18px 48px}

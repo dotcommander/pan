@@ -332,15 +332,12 @@ func validateLoop(s *Spec) []error {
 	return append(s.diagramLoopErrors(), validateLoopScopeConsistency(s)...)
 }
 
-// ValidateDiagramLoop checks the membership and phase order used by the renderer.
+// ValidateDiagramLoop checks phase membership, ordering and displayed scopes.
 func (s *Spec) ValidateDiagramLoop() error {
 	if s == nil {
 		return errors.New("missing pipeline spec")
 	}
-	if s.Loop == nil {
-		return nil
-	}
-	return errors.Join(s.diagramLoopErrors()...)
+	return errors.Join(validateLoop(s)...)
 }
 
 func (s *Spec) diagramLoopErrors() []error {

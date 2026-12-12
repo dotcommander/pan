@@ -228,11 +228,14 @@ func TestPhaseCardsPreserveContentAndOrdinals(t *testing.T) {
 	}
 	for _, loop := range []bool{false, true} {
 		t.Run(fmt.Sprintf("loop=%t", loop), func(t *testing.T) {
+			t.Parallel()
 			s := &spec.Spec{
 				Title: "Cards", Phases: []spec.Phase{phase("Before"), phase("Body"), phase("After")},
 				Commands: []spec.Command{{Name: "inspect", Phases: []spec.Phase{phase("Command first"), phase("Command second")}}},
 			}
 			if loop {
+				s.Phases[1].Scope = spec.PhaseScopePerIteration
+				s.Phases[2].Scope = spec.PhaseScopeOnceAfter
 				s.Loop = &spec.Loop{PrePhases: []string{"Before"}, BodyPhases: []string{"Body"}, PostPhases: []string{"After"}}
 			}
 			data, err := render.ToBytes(s, "/repo")
@@ -246,7 +249,11 @@ func TestPhaseCardsPreserveContentAndOrdinals(t *testing.T) {
 				}
 				require.Contains(t, cards[i], fmt.Sprintf(`data-num="%d"`, ordinal))
 				require.Contains(t, cards[i], name+" — inspect input")
-				for _, content := range []string{"Analyze", "scope-pill scope-once-before", "vscode://file//repo/a.go:9", "fork-branches", "dispatch", "worker", "chip--external", "service", "disk", "+7 more", "a.go · b.go"} {
+				scope := "once-before"
+				if loop && i < 3 {
+					scope = []string{"once-before", "per-iteration", "once-after"}[i]
+				}
+				for _, content := range []string{"Analyze", "scope-pill scope-" + scope, "vscode://file//repo/a.go:9", "fork-branches", "dispatch", "worker", "chip--external", "service", "disk", "+7 more", "a.go · b.go"} {
 					require.Contains(t, cards[i], content)
 				}
 			}

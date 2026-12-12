@@ -3,6 +3,7 @@ package serve
 import (
 	"bytes"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/dotcommander/pan/internal/pipeline/render"
@@ -22,7 +23,11 @@ func (cs *collectionSet) specPage(collection, name string) *servedPage {
 	if c == nil || c.specs[name] == nil {
 		return nil
 	}
-	return c.specs[name].page.withRefreshError(cs.discoveryErrors[collection])
+	page := c.specs[name].page
+	if message := cs.discoveryErrors[collection]; message != "" {
+		return page.withRefreshError(encodeRefreshError(message))
+	}
+	return page
 }
 
 func (c *loadedCollection) summary(name string) spec.CollectionSummary {
@@ -34,9 +39,32 @@ func (c *loadedCollection) summary(name string) spec.CollectionSummary {
 	return spec.CollectionSummary{Name: name, SourcePath: c.sourcePath, Specs: summaries}
 }
 
+// Called with cs.mu held. Discovery failures take precedence until the
+// collection can be listed again. Only indexes report specs without a page.
+func (cs *collectionSet) indexError(name string) string {
+	var messages []string
+	for collection, message := range cs.discoveryErrors {
+		if name == "" || name == collection {
+			messages = append(messages, message)
+		}
+	}
+	sort.Strings(messages)
+	firstUnloaded := len(messages)
+	for ref, message := range cs.unloadedErrors {
+		if (name == "" || name == ref.collection) && cs.discoveryErrors[ref.collection] == "" {
+			messages = append(messages, ref.collection+": "+message)
+		}
+	}
+	if len(messages) == 0 {
+		return ""
+	}
+	sort.Strings(messages[firstUnloaded:])
+	return encodeRefreshError(strings.Join(messages, "; "))
+}
+
 func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 	cs.mu.Lock()
-	discoveryError := cs.discoveryErrors[name]
+	warning := cs.indexError(name)
 	if name != "" {
 		c := cs.collections[name]
 		if c == nil {
@@ -45,7 +73,7 @@ func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 		}
 		// Preserve the single-spec alias even when only the diagram body changed.
 		if only := c.specs[name]; len(c.specs) == 1 && only != nil {
-			page := only.page.withRefreshError(discoveryError)
+			page := only.page.withRefreshError(warning)
 			cs.mu.Unlock()
 			return page, nil
 		}
@@ -57,7 +85,7 @@ func (cs *collectionSet) indexPage(name string) (*servedPage, error) {
 	}
 	cs.mu.Unlock()
 	page, err := load()
-	return page.withRefreshError(discoveryError), err
+	return page.withRefreshError(warning), err
 }
 
 // Capture summaries under the collection lock. Render each snapshot once,

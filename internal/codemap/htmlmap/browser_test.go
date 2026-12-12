@@ -21,7 +21,7 @@ func TestOfflineBrowserInteractions(t *testing.T) {
 	if chrome == "" {
 		t.Skip("set PAN_TEST_CHROME to run the browser interaction test")
 	}
-	files := []codemap.StructuredFile{{Path: "a.go"}, {Path: "b.go"}, {Path: "dep/c.go"}}
+	files := []codemap.StructuredFile{{Path: "a.go"}, {Path: "b.go"}, {Path: "dep/c.go"}, {Path: "loop/d.go"}}
 	for i := 1; i <= 301; i++ {
 		files[0].Symbols = append(files[0].Symbols, codemap.StructuredSymbol{
 			Name: fmt.Sprintf("Function%d", i), Line: i, Kind: "func", Exported: true,
@@ -37,7 +37,8 @@ func TestOfflineBrowserInteractions(t *testing.T) {
 		Graph: graph{SchemaVersion: 1, Nodes: []graphNode{
 			{ID: "a", Directory: ".", Language: "go", FilePaths: []string{"a.go", "b.go"}},
 			{ID: "b", Directory: "dep", Language: "go", FilePaths: []string{"dep/c.go"}},
-		}, Edges: []graphEdge{{From: "a", To: "b"}}},
+			{ID: "c", Directory: "loop", Language: "go", FilePaths: []string{"loop/d.go"}},
+		}, Edges: []graphEdge{{From: "a", To: "b"}, {From: "c", To: "c"}}},
 	}
 	page, err := Render(env)
 	if err != nil {

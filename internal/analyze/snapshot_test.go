@@ -335,11 +335,13 @@ func TestLanguageForPath(t *testing.T) {
 
 	tests := map[string]string{
 		"main.go": "go", "native.c": "c", "native.h": "c",
+		"native.cc": "cpp", "native.hh": "cpp", "native.HxX": "cpp",
 		"native.cpp": "cpp", "native.cxx": "cpp", "native.hpp": "cpp",
 		"Main.java": "java", "index.php": "php", "tool.py": "python",
 		"task.rb": "ruby", "lib.rs": "rust", "app.ts": "typescript",
 		"app.tsx": "tsx", "app.js": "javascript", "app.mjs": "javascript",
-		"app.jsx": "jsx", "README": "unknown",
+		"app.jsx": "jsx", "src/app.CJS": "javascript", "main.GO": "go",
+		"README": "unknown", "app.ts.bak": "unknown",
 	}
 	for path, want := range tests {
 		if got := analyze.LanguageForPath(path); got != want {

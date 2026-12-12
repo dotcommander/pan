@@ -5,14 +5,6 @@ import (
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
-	tree_sitter_c "github.com/tree-sitter/tree-sitter-c/bindings/go"
-	tree_sitter_cpp "github.com/tree-sitter/tree-sitter-cpp/bindings/go"
-	tree_sitter_java "github.com/tree-sitter/tree-sitter-java/bindings/go"
-	tree_sitter_php "github.com/tree-sitter/tree-sitter-php/bindings/go"
-	tree_sitter_python "github.com/tree-sitter/tree-sitter-python/bindings/go"
-	tree_sitter_ruby "github.com/tree-sitter/tree-sitter-ruby/bindings/go"
-	tree_sitter_rust "github.com/tree-sitter/tree-sitter-rust/bindings/go"
-	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
 type parsedSource struct {
@@ -27,24 +19,6 @@ type sourceReference struct {
 	Name   string
 	Line   int
 	Column int
-}
-
-var treeSitterLanguages = map[string]func() *tree_sitter.Language{
-	LanguageC:      func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_c.Language()) },
-	LanguageCpp:    func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_cpp.Language()) },
-	LanguageJava:   func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_java.Language()) },
-	LanguagePhp:    func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_php.LanguagePHP()) },
-	LanguagePython: func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_python.Language()) },
-	LanguageRuby:   func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_ruby.Language()) },
-	LanguageRust:   func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_rust.Language()) },
-	LanguageTypescript: func() *tree_sitter.Language {
-		return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTypescript())
-	},
-	LanguageJavascript: func() *tree_sitter.Language {
-		return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTypescript())
-	},
-	LanguageTsx: func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX()) },
-	LanguageJsx: func() *tree_sitter.Language { return tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX()) },
 }
 
 func parseTreeSitterBytes(source []byte, relative, language string) (parsedSource, error) {
@@ -76,21 +50,6 @@ func (a *treeSitterAnalysis) parse(source []byte, relative, language string) (pa
 	parsed.References = references
 	parsed.Bindings, parsed.Shadows = namedBindings(tree.RootNode(), source, language)
 	return parsed, nil
-}
-
-func treeSitterLanguage(language string) *tree_sitter.Language {
-	newLanguage, ok := treeSitterLanguages[language]
-	if !ok {
-		return nil
-	}
-	return newLanguage()
-}
-
-// SupportsTreeSitter reports whether language has a configured Tree-sitter
-// grammar. It keeps capability checks aligned with the parser's actual registry.
-func SupportsTreeSitter(language string) bool {
-	_, ok := treeSitterLanguages[language]
-	return ok
 }
 
 func extractTreeSitter(root *tree_sitter.Node, source []byte, relative, language string) parsedSource {

@@ -41,6 +41,7 @@ type collectionSet struct {
 	collections     map[string]*loadedCollection
 	indexes         map[string]func() (*servedPage, error)
 	discoveryErrors map[string]string
+	unloadedErrors  map[specRef]string
 }
 
 func newCollectionSet() *collectionSet {
@@ -68,6 +69,7 @@ func (cs *collectionSet) add(ref specRef, data []byte) error {
 	if old := collection.specs[ref.name]; old == nil || old.summary != loaded.summary {
 		cs.invalidateIndexes(ref.collection)
 	}
+	delete(cs.unloadedErrors, ref)
 	collection.specs[ref.name] = loaded
 	return nil
 }
@@ -77,6 +79,12 @@ func (cs *collectionSet) markRefreshError(ref specRef, err error) {
 	defer cs.mu.Unlock()
 	collection := cs.collections[ref.collection]
 	if collection == nil || collection.specs[ref.name] == nil {
+		// No last good page: retain the notice until add or remove, even
+		// when the watcher skips an unchanged failed fingerprint.
+		if cs.unloadedErrors == nil {
+			cs.unloadedErrors = make(map[specRef]string)
+		}
+		cs.unloadedErrors[ref] = err.Error()
 		return
 	}
 	entry := collection.specs[ref.name]
@@ -90,8 +98,9 @@ func encodeRefreshError(message string) string {
 func (cs *collectionSet) remove(ref specRef) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	delete(cs.unloadedErrors, ref)
 	collection := cs.collections[ref.collection]
-	if collection == nil {
+	if collection == nil || collection.specs[ref.name] == nil {
 		return
 	}
 	delete(collection.specs, ref.name)

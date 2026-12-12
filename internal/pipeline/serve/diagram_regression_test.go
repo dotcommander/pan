@@ -142,6 +142,83 @@ func TestCollectionCollisionWarningsAndRecovery(t *testing.T) {
 	mustContain(t, servePage(set, base+"/other"), "<h1>Edited during collision")
 }
 
+func TestNewSpecIndexWarnings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, reason string }{
+		{"malformed", "parse spec"},
+		{"oversized", "exceeds"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			dir := filepath.Join(root, "affected")
+			other := filepath.Join(root, "other")
+			for _, path := range []string{dir, other} {
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeSpec(t, filepath.Join(path, "good.yaml"), "Good")
+			}
+			plans, err := expandPaths([]string{dir, other})
+			if err != nil {
+				t.Fatal(err)
+			}
+			set := newCollectionSet()
+			states, err := loadPlans(set, plans)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, "new.yaml")
+			addInvalid := func() {
+				t.Helper()
+				if err := os.WriteFile(file, []byte("title: [partial"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "oversized" {
+					if err := os.Truncate(file, (8<<20)+1); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			revisions := map[string]string{}
+			for _, path := range []string{"/", "/affected", "/affected/good", "/other"} {
+				revisions[path] = reloadResponse(set, http.MethodGet, path, "").Header().Get("ETag")
+			}
+			poll := func(warn, repaired bool) {
+				t.Helper()
+				states = refresh(set, plans, states)
+				for path, tag := range revisions {
+					index := path == "/" || path == "/affected"
+					status := http.StatusNotModified
+					if repaired && index {
+						status = http.StatusOK
+					}
+					res := reloadResponse(set, http.MethodHead, path, tag)
+					message, err := url.PathUnescape(res.Header().Get("Pan-Refresh-Error"))
+					if err != nil || res.Code != status || (message != "") != (warn && index) {
+						t.Fatalf("HEAD %s = %d, warning %q, decode error %v", path, res.Code, message, err)
+					}
+					if warn && index && (!strings.Contains(message, "new.yaml") || !strings.Contains(message, tc.reason)) {
+						t.Fatalf("HEAD %s warning = %q", path, message)
+					}
+				}
+			}
+			addInvalid()
+			poll(true, false)
+			poll(true, false)
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			poll(false, false)
+			addInvalid()
+			poll(true, false)
+			writeSpec(t, file, "Repaired")
+			poll(false, true)
+			mustContain(t, servePage(set, "/affected/new"), "<h1>Repaired")
+		})
+	}
+}
+
 func TestDiagramCardCountsCommandPhases(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

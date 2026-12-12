@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 )
 
@@ -67,15 +65,10 @@ func refresh(set *collectionSet, plans []collectionPlan, states map[string]fileS
 func (cs *collectionSet) publishDiscoveryErrors(failures map[string]error) {
 	var messages map[string]string
 	if len(failures) != 0 {
-		messages = make(map[string]string, len(failures)+1)
-		var root []string
+		messages = make(map[string]string, len(failures))
 		for name, err := range failures {
-			message := fmt.Sprintf("%s: %s", name, err)
-			messages[name] = encodeRefreshError(message)
-			root = append(root, message)
+			messages[name] = fmt.Sprintf("%s: %s", name, err)
 		}
-		sort.Strings(root)
-		messages[""] = encodeRefreshError(strings.Join(root, "; "))
 	}
 	cs.mu.Lock()
 	cs.discoveryErrors = messages
