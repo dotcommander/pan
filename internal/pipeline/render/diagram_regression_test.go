@@ -25,9 +25,16 @@ func TestDiagramForkBranchStyles(t *testing.T) {
 		{Condition: "yes", Label: "Save", Style: spec.ChipStyleIO, Wide: true, SourceFile: "save.go", SourceLine: 7},
 		{Condition: "no", Label: "Skip", Style: spec.ChipStyleGate},
 	}}
-	s := &spec.Spec{Phases: []spec.Phase{{Name: "Write", Stages: []spec.Stage{{Fork: fork}}}}}
+	s := &spec.Spec{Phases: []spec.Phase{{Name: "Write", Stages: []spec.Stage{
+		{Fork: fork},
+		{Fanout: &spec.Fanout{Gate: "Dispatch", Targets: []spec.Target{{Label: "Worker"}}}},
+		{Chip: &spec.Chip{Label: "Input", Style: spec.ChipStyleIO}},
+	}}}}
 	html, err := render.ToBytes(s, "/repo")
 	require.NoError(t, err)
-	require.Contains(t, string(html), `class="chip-link chip io wide" href="vscode://file//repo/save.go:7">Save</a>`)
-	require.Contains(t, string(html), `class="chip gate">Skip</div>`)
+	require.Contains(t, string(html), `class="chip-link chip io wide" href="vscode://file//repo/save.go:7"><span class="chip-kind">I/O</span>Save</a>`)
+	require.Contains(t, string(html), `class="chip gate"><span class="chip-kind">Gate</span>Skip</div>`)
+	require.Contains(t, string(html), `class="chip gate"><span class="chip-kind">Gate</span>Save?</div>`)
+	require.Contains(t, string(html), `class="chip gate"><span class="chip-kind">Gate</span>Dispatch</div>`)
+	require.Contains(t, string(html), `class="chip io"><span class="chip-kind">I/O</span>Input</div>`)
 }

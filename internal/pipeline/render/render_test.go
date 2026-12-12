@@ -126,7 +126,7 @@ func TestRender_ContainsBaselineFixes(t *testing.T) {
 	body := string(data)
 
 	// FIX1: fanout uses responsive grid
-	require.Contains(t, body, "repeat(auto-fill, minmax(160px, 1fr))")
+	require.Contains(t, body, "repeat(auto-fill, minmax(min(160px, 100%), 1fr))")
 
 	// FIX2: boot chip uses WCAG AA contrast colour
 	require.Contains(t, body, "#a8b4c0")

@@ -146,14 +146,14 @@
 
 {{define "chip"}}
 {{- $abs := absPath .SourceFile -}}
-{{if $abs}}<a class="chip-link chip{{with .Style}} {{.}}{{end}}{{if .Wide}} wide{{end}}" href="vscode://file/{{$abs}}{{if .SourceLine}}:{{.SourceLine}}{{end}}">{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</a>
-{{else}}<div class="chip{{with .Style}} {{.}}{{end}}{{if .Wide}} wide{{end}}">{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</div>
+{{if $abs}}<a class="chip-link chip{{with .Style}} {{.}}{{end}}{{if .Wide}} wide{{end}}" href="vscode://file/{{$abs}}{{if .SourceLine}}:{{.SourceLine}}{{end}}">{{if eq .Style "io"}}<span class="chip-kind">I/O</span>{{else if eq .Style "gate"}}<span class="chip-kind">Gate</span>{{end}}{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</a>
+{{else}}<div class="chip{{with .Style}} {{.}}{{end}}{{if .Wide}} wide{{end}}">{{if eq .Style "io"}}<span class="chip-kind">I/O</span>{{else if eq .Style "gate"}}<span class="chip-kind">Gate</span>{{end}}{{.Label}}{{with .Subtitle}}<span class="sub">{{.}}</span>{{end}}</div>
 {{end -}}
 {{end}}
 
 {{define "fork"}}
 <div class="fork">
-  <div class="chip gate">{{.Gate}}</div>
+  <div class="chip gate"><span class="chip-kind">Gate</span>{{.Gate}}</div>
   <div class="fork-branches">
     {{range .Branches}}
     <div class="branch"><span class="cond">{{.Condition}} →</span>{{template "chip" .}}</div>
@@ -163,7 +163,7 @@
 {{end}}
 
 {{define "fanoutGate"}}
-<div class="chip gate">{{.Gate}}</div>
+<div class="chip gate"><span class="chip-kind">Gate</span>{{.Gate}}</div>
 {{end}}
 
 {{define "fanoutGrid"}}
