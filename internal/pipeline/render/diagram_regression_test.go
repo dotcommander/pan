@@ -48,4 +48,5 @@ func TestDiagramForkBranchStyles(t *testing.T) {
 	require.Contains(t, string(html), `class="chip gate"><span class="chip-kind">Gate</span>Save?</div>`)
 	require.Contains(t, string(html), `class="chip gate"><span class="chip-kind">Gate</span>Dispatch</div>`)
 	require.Contains(t, string(html), `class="chip io"><span class="chip-kind">I/O</span>Input</div>`)
+	require.Contains(t, string(html), `body > p[role="status"]`)
 }

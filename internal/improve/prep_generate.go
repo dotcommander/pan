@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"time"
 )
 
@@ -37,16 +39,17 @@ func (e prepRequestWaitError) Error() string { return e.err.Error() }
 func (e prepRequestWaitError) Unwrap() error { return e.err }
 
 type generatedPrepState struct {
-	dir         string
-	branchBase  string
-	toolchain   Toolchain
-	baseline    TestResult
-	current     TestResult
-	accepted    []FileChange
-	lastRequest time.Time
-	started     time.Time
-	opts        PrepOptions
-	result      generatedPrepResult
+	dir           string
+	branchBase    string
+	toolchain     Toolchain
+	baseline      TestResult
+	baselineFiles map[string]bool
+	current       TestResult
+	accepted      []FileChange
+	lastRequest   time.Time
+	started       time.Time
+	opts          PrepOptions
+	result        generatedPrepResult
 }
 
 type prepOutcomeInput struct {
@@ -144,7 +147,8 @@ func beginPrepTransaction(ctx context.Context, dir, branchBase, prefix string) (
 func newGeneratedPrepState(dir, branchBase string, baseline TestResult, opts PrepOptions) *generatedPrepState {
 	return &generatedPrepState{
 		dir: dir, branchBase: branchBase, toolchain: Toolchain{TestTimeout: opts.TestTimeout}, baseline: baseline,
-		current: baseline, started: time.Now(), opts: opts, result: generatedPrepResult{Final: baseline},
+		baselineFiles: collectExistingTestFiles(dir),
+		current:       baseline, started: time.Now(), opts: opts, result: generatedPrepResult{Final: baseline},
 	}
 }
 
@@ -232,13 +236,13 @@ func (s *generatedPrepState) runTarget(ctx context.Context, target PrepTarget, r
 			continue
 		}
 		rejection := prepCandidateRejection{Target: target, Changes: changes, Post: candidate.Result, Retry: retry, Round: round, Rank: rank}
-		if rejected, rejectErr := s.rejectCandidate(rejection); rejectErr != nil {
+		if rejected, rejectFeedback, rejectErr := s.rejectCandidate(rejection); rejectErr != nil {
 			return prepTargetRun{Err: rejectErr}
 		} else if rejected {
 			if restoreErr := s.restoreAccepted(ctx); restoreErr != nil {
 				return prepTargetRun{Err: restoreErr}
 			}
-			feedback = candidateFeedback(candidate.Result, s.current.TotalCoverage)
+			feedback = rejectFeedback
 			continue
 		}
 		s.accept(target, changes, candidate.Result, round, rank)
@@ -283,7 +287,14 @@ func (s *generatedPrepState) recordGenerationFailure(target PrepTarget, err erro
 }
 
 func (s *generatedPrepState) validateCandidate(target PrepTarget, changes []FileChange, retry, round, rank int) (string, bool, error) {
-	err := ValidateTestChanges(s.dir, changes)
+	protected := maps.Clone(s.baselineFiles)
+	if protected == nil {
+		protected = make(map[string]bool, len(s.accepted))
+	}
+	for _, change := range s.accepted {
+		protected[filepath.ToSlash(filepath.Clean(filepath.FromSlash(change.FilePath)))] = true
+	}
+	err := ValidateTestChangesInRepo(s.dir, s.opts.Exclude, protected, changes)
 	if err == nil {
 		return "", false, nil
 	}
@@ -326,19 +337,26 @@ func (s *generatedPrepState) applyAndTest(ctx context.Context, target PrepTarget
 	return prepCandidateRun{Result: post, Applied: true, Err: err}
 }
 
-func (s *generatedPrepState) rejectCandidate(input prepCandidateRejection) (bool, error) {
-	if input.Post.AllPassed && (s.opts.BatchFullSuite || input.Post.TotalCoverage > s.current.TotalCoverage) {
-		return false, nil
+func (s *generatedPrepState) rejectCandidate(input prepCandidateRejection) (bool, string, error) {
+	idReason := ""
+	if input.Post.AllPassed {
+		idReason = prepIdentityReason(s.baseline, input.Post, s.opts.BatchFullSuite)
 	}
-	feedback := candidateFeedback(input.Post, s.current.TotalCoverage)
+	if input.Post.AllPassed && idReason == "" && (s.opts.BatchFullSuite || input.Post.TotalCoverage > s.current.TotalCoverage) {
+		return false, "", nil
+	}
+	feedback := idReason
+	if feedback == "" {
+		feedback = candidateFeedback(input.Post, s.current.TotalCoverage)
+	}
 	artifact, err := s.writeArtifact(input.Target, "rejected", feedback, input.Changes, input.Post.TotalCoverage)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if input.Retry == s.opts.MaxRetries {
 		s.addOutcome(prepOutcomeInput{Target: input.Target, Outcome: "rejected", Reason: feedback, Round: input.Round, Rank: input.Rank, Result: input.Post, Artifact: artifact})
 	}
-	return true, nil
+	return true, feedback, nil
 }
 
 func candidateFeedback(post TestResult, current float64) string {
@@ -378,9 +396,15 @@ func (s *generatedPrepState) settleBatch(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("batch full suite: %w", err)
 	}
-	if !post.AllPassed || post.TotalCoverage <= s.baseline.TotalCoverage {
+	idReason := ""
+	if post.AllPassed {
+		idReason = testIdentityReason(s.baseline, post)
+	}
+	if !post.AllPassed || idReason != "" || post.TotalCoverage <= s.baseline.TotalCoverage {
 		reason := "batched generated tests did not pass the full coverage suite"
-		if post.AllPassed {
+		if idReason != "" {
+			reason = idReason
+		} else if post.AllPassed {
 			reason = fmt.Sprintf("batched generated tests did not improve %.2f%% coverage", s.baseline.TotalCoverage)
 		}
 		s.result.TargetOutcomes = rejectProvisionalOutcomes(s.result.TargetOutcomes, reason)

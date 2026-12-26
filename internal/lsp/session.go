@@ -62,6 +62,11 @@ func (s *Session) Query(ctx context.Context, req QueryRequest) (QueryResult, err
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("lsp: resolve file: %w", err)
 	}
+	if s.service.pathExcluded(s.root, absFile) {
+		result.File = absFile
+		result.Reason = ReasonFileMissing
+		return result, nil
+	}
 	result.File = absFile
 	source := s.source
 	if req.hasContent {
@@ -122,6 +127,7 @@ func (s *Session) Query(ctx context.Context, req QueryRequest) (QueryResult, err
 		s.evictIfDead(env.command, client, qctx, err)
 		return queryFailed(result, err), nil
 	}
+	result.Locations = filterExcludedLocations(s.service, s.root, result.Locations)
 	result.Status = "ok"
 	return result, nil
 }

@@ -42,6 +42,8 @@ type Client struct {
 	options       TransportOptions
 	mu            sync.Mutex
 	pending       map[int64]chan rpcResult
+	replies       chan json.RawMessage
+	replyDone     chan struct{}
 	watchDone     chan struct{}
 	done          chan struct{} // closed when readLoop exits
 
@@ -146,9 +148,11 @@ func newClient(ctx context.Context, reader *bufio.Reader, writer io.Writer, clos
 	c := &Client{
 		ctx: ctx, reader: reader, writer: writer, closer: closer, waiter: waiter,
 		pending: make(map[int64]chan rpcResult), done: make(chan struct{}),
+		replies: make(chan json.RawMessage, 64), replyDone: make(chan struct{}),
 		writeGate: make(chan struct{}, 1), options: options.normalized(),
 	}
 	c.writeGate <- struct{}{}
+	go c.replyLoop()
 	go c.readLoop()
 	return c
 }
@@ -346,6 +350,7 @@ func (c *Client) closeSession(ctx context.Context) error {
 	}
 	c.closeTransport()
 	<-c.done
+	<-c.replyDone
 	if c.watchDone != nil {
 		<-c.watchDone
 	}

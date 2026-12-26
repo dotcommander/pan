@@ -3,21 +3,66 @@ package analyze
 import (
 	"go/ast"
 	"go/types"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/dotcommander/pan/internal/ownedprocess"
 	"golang.org/x/tools/go/packages"
 )
+
+func semanticGoEnv() []string {
+	return append(ownedprocess.ScrubEnv(os.Environ()), "GOPACKAGESDRIVER=off", "GOTOOLCHAIN=local", "CGO_ENABLED=0")
+}
+
+func (b *builder) admittedGoPatterns(patterns []string) []string {
+	if len(patterns) == 0 {
+		return nil
+	}
+	kept := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		relDir := strings.TrimPrefix(pattern, "./")
+		var entries []fs.DirEntry
+		var err error
+		if b.scope != nil {
+			entries, err = fs.ReadDir(b.scope.FS(), relDir)
+		} else {
+			entries, err = os.ReadDir(filepath.Join(b.snap.Root, filepath.FromSlash(relDir)))
+		}
+		if err != nil {
+			continue
+		}
+		complete := true
+		for _, entry := range entries {
+			if entry.IsDir() || LanguageForPath(entry.Name()) != LanguageGo {
+				continue
+			}
+			fileSlash := entry.Name()
+			if relDir != "." {
+				fileSlash = relDir + "/" + entry.Name()
+			}
+			if _, ok := b.snap.Captured[fileSlash]; !ok {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			kept = append(kept, pattern)
+		}
+	}
+	return kept
+}
 
 // addSemanticGoCalls uses Go type information to resolve the target of each
 // call. Syntax parsing still supplies symbols if a module cannot be loaded.
 func (b *builder) addSemanticGoCalls() {
-	patterns := semanticGoPatterns(b.snap.Files)
+	patterns := b.admittedGoPatterns(semanticGoPatterns(b.snap.Files))
 	if len(patterns) == 0 {
 		return
 	}
-	loaded, err := packages.Load(&packages.Config{Context: b.ctx, Dir: b.snap.Root, Mode: packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedCompiledGoFiles | packages.NeedName}, patterns...)
+	loaded, err := packages.Load(&packages.Config{Context: b.ctx, Dir: b.snap.Root, Env: semanticGoEnv(), Mode: packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedCompiledGoFiles | packages.NeedName}, patterns...)
 	if err != nil {
 		b.diag(Diagnostic{Level: diagnosticWarning, Message: "semantic Go analysis: " + err.Error()})
 		return

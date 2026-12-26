@@ -73,7 +73,7 @@ type AuditOptions struct {
 	RefactorSignatures bool
 }
 
-type reviewBriefHygiene struct {
+type ReviewBriefHygiene struct {
 	Counts        scan.HygieneCounts `json:"counts"`
 	UntrackedCode []string           `json:"untracked_code,omitempty"`
 	Details       []string           `json:"details_command,omitempty"`
@@ -201,7 +201,7 @@ func (s Service) ReviewBriefWithOptions(ctx context.Context, root string, option
 		return analyze.Snapshot{}, nil, err
 	}
 	report := review.Compose(review.Packets{IncludePaths: admittedIncludes, IntentPaths: intentPaths, Overview: scan.Overview(filtered), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Changes: scan.Changes(ctx, snap.Root, defaultReviewChangeDays, options.Limit, time.Time{}), Paths: paths}, options.Limit)
-	briefHygiene := reviewBriefHygiene{Counts: hygiene.Counts, UntrackedCode: hygiene.UntrackedCode, Note: hygiene.Note}
+	briefHygiene := ReviewBriefHygiene{Counts: hygiene.Counts, UntrackedCode: hygiene.UntrackedCode, Note: hygiene.Note}
 	if hygiene.Counts.IgnoredSource > 0 {
 		briefHygiene.Details = []string{"pan", "scan", "hygiene", "--repo", "."}
 	}

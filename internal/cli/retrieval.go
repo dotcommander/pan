@@ -295,6 +295,9 @@ func (c ContextFindCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx conte
 		query := retrieval.EffectiveFindQuery(c.Query, c.Kind, c.File)
 		return emit(kctx, root, deps, snap, retrieval.NewFindReportWithStatus(query, matches, snap.Status))
 	}
+	if isTerminalWriter(deps.Out) {
+		return writeFindMatches(deps.Out, snap, c.Query, matches)
+	}
 	return emit(kctx, root, deps, snap, matches)
 }
 

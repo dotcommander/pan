@@ -93,7 +93,7 @@ func (t Toolchain) RunTests(ctx context.Context, dir string) (TestResult, error)
 		"-coverprofile=" + profilePath, "-covermode=set",
 		"./...",
 	}
-	cmd := exec.CommandContext(runCtx, cmdGo)
+	cmd := exec.Command(cmdGo)
 	cmd.Dir = dir
 	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, args...)
@@ -140,7 +140,7 @@ func (t Toolchain) Vet(ctx context.Context, dir string, packages []string) error
 		return nil
 	}
 	args := append([]string{"vet"}, packages...)
-	cmd := exec.CommandContext(ctx, cmdGo)
+	cmd := exec.Command(cmdGo)
 	cmd.Dir = dir
 	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, args...)
@@ -174,7 +174,7 @@ func (t Toolchain) Staticcheck(ctx context.Context, dir string, packages, files 
 	// The command name is a constant and every argument arrives through
 	// cmd.Args: staticcheck runs as one direct argv process in dir, never
 	// through a shell.
-	cmd := exec.CommandContext(ctx, cmdStaticcheck)
+	cmd := exec.Command(cmdStaticcheck)
 	cmd.Dir = dir
 	cmd.Env = ownedprocess.ScrubEnv(os.Environ())
 	cmd.Args = append(cmd.Args, packages...)

@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/ranking"
 	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/retrieval"
 )
 
 // Callers returns direct incoming call evidence, preserving exact declaration
@@ -22,7 +24,8 @@ func (s Service) Callers(ctx context.Context, root, selector string, depth int) 
 	if depth < 1 {
 		return snap, nil, errors.New("depth must be positive")
 	}
-	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{}), selector)
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
+	match, err := selectCallSymbol(ranked, selector)
 	if err != nil {
 		return snap, nil, err
 	}
@@ -38,6 +41,11 @@ func (s Service) Callers(ctx context.Context, root, selector string, depth int) 
 	}
 	if len(result) == 0 {
 		snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{Level: levelInfo, Message: "no matching callers found in analyzed graph"})
+		if match == nil {
+			if suggestions := retrieval.SuggestSymbols(ranked, selector, 3); len(suggestions) > 0 {
+				snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{Level: levelInfo, Message: "try symbol: " + strings.Join(suggestions, ", ")})
+			}
+		}
 	}
 	return snap, result, nil
 }

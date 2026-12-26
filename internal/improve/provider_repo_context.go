@@ -87,13 +87,15 @@ func (r *providerReader) repoContextAudit(ctx context.Context, snap analyze.Snap
 	if err != nil {
 		return nil, err
 	}
+	hygiene := filterProviderHygiene(scan.Hygiene(ctx, snap.Root, snap), r.exclude)
+	changes := filterProviderChanges(scan.Changes(ctx, snap.Root, providerReviewChangeDays, limit, time.Time{}), r.exclude)
 	report := review.Compose(review.Packets{
 		Overview: scan.Overview(snap),
 		Risks:    sources.Risks,
 		Surface:  sources.Surface,
 		Effects:  sources.Effects,
-		Hygiene:  scan.Hygiene(ctx, snap.Root, snap),
-		Changes:  scan.Changes(ctx, snap.Root, providerReviewChangeDays, limit, time.Time{}),
+		Hygiene:  hygiene,
+		Changes:  changes,
 		Paths:    paths,
 	}, limit)
 	return map[string]any{
@@ -103,6 +105,34 @@ func (r *providerReader) repoContextAudit(ctx context.Context, snap analyze.Snap
 		"review_gates": []string{"go test ./...", "go vet ./..."},
 		"caveat":       "Deterministic local evidence; inspect ranked files before changing them.",
 	}, nil
+}
+
+func filterProviderHygiene(hygiene scan.HygieneReport, excluded map[string]bool) scan.HygieneReport {
+	hygiene.UntrackedCode = providerContextAllowedPaths(hygiene.UntrackedCode, excluded)
+	hygiene.IgnoredSource = providerContextAllowedPaths(hygiene.IgnoredSource, excluded)
+	if len(hygiene.Issues) > 0 {
+		issues := make([]scan.HygieneIssue, 0, len(hygiene.Issues))
+		for _, issue := range hygiene.Issues {
+			if !deniedProviderPath(issue.Path) && !isExcludedPath(issue.Path, excluded) {
+				issues = append(issues, issue)
+			}
+		}
+		hygiene.Issues = issues
+	}
+	return hygiene
+}
+
+func filterProviderChanges(changes scan.ChangesReport, excluded map[string]bool) scan.ChangesReport {
+	if len(changes.TopFiles) > 0 {
+		top := make([]scan.FileChurn, 0, len(changes.TopFiles))
+		for _, item := range changes.TopFiles {
+			if !deniedProviderPath(item.Path) && !isExcludedPath(item.Path, excluded) {
+				top = append(top, item)
+			}
+		}
+		changes.TopFiles = top
+	}
+	return changes
 }
 
 func providerContextOwnership(ranked []ranking.RankedFile, limit int) []repoContextOwnershipRow {

@@ -1,12 +1,12 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
-	"strings"
+	"slices"
 )
 
 // jsonRPCVersion is the protocol version every LSP message carries.
@@ -29,7 +29,7 @@ type rpcRequest struct {
 // expects a reply.
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      *int64          `json:"id"`
+	ID      json.RawMessage `json:"id"`
 	Method  string          `json:"method,omitempty"`
 	Result  json.RawMessage `json:"result"`
 	Error   *rpcError       `json:"error,omitempty"`
@@ -144,83 +144,51 @@ func (c *Client) send(ctx context.Context, msg any) error {
 	}
 }
 
-// readAnswer preserves the default-policy test and alternative-transport API.
-func readAnswer(reader io.Reader) ([]byte, error) {
-	return readAnswerWithOptions(reader, TransportOptions{}.normalized())
+func validRPCID(raw json.RawMessage) (present, ok bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == jsonNull {
+		return false, true
+	}
+	switch trimmed[0] {
+	case '"':
+		var value string
+		return true, json.Unmarshal(trimmed, &value) == nil
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		var value json.Number
+		return true, json.Unmarshal(trimmed, &value) == nil
+	default:
+		return true, false
+	}
 }
 
-func readAnswerWithOptions(reader io.Reader, options TransportOptions) ([]byte, error) {
-	contentLength := -1
-	total, headers := 0, 0
+// Exits when readLoop closes c.done, ctx cancels, or reply send fails.
+func (c *Client) replyLoop() {
+	defer close(c.replyDone)
 	for {
-		line, size, err := readHeaderLine(reader, min(options.MaxHeaderLineBytes, options.MaxHeaderBytes-total))
-		if err != nil {
-			return nil, err
-		}
-		total += size
-		line = strings.TrimSpace(line)
-		if line == "" {
-			break
-		}
-		headers++
-		if headers > options.MaxHeaders {
-			return nil, fmt.Errorf("lsp: header count exceeds cap")
-		}
-		name, value, found := strings.Cut(line, ":")
-		if !found {
-			return nil, fmt.Errorf("lsp: malformed header")
-		}
-		if !strings.EqualFold(strings.TrimSpace(name), "Content-Length") {
-			continue
-		}
-		if contentLength >= 0 {
-			return nil, fmt.Errorf("lsp: duplicate Content-Length")
-		}
-		length, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil || length < 0 {
-			return nil, fmt.Errorf("lsp: invalid Content-Length")
-		}
-		contentLength = length
-	}
-	if contentLength < 0 {
-		return nil, fmt.Errorf("lsp: missing Content-Length")
-	}
-	if contentLength > options.MaxFrameBytes {
-		return nil, fmt.Errorf("lsp: frame exceeds byte cap")
-	}
-	body := make([]byte, contentLength)
-	if _, err := io.ReadFull(reader, body); err != nil {
-		return nil, err
-	}
-	return body, nil
-}
-
-// The cap includes CR/LF delimiters and is checked before every append.
-func readHeaderLine(reader io.Reader, limit int) (string, int, error) {
-	var builder strings.Builder
-	var buf [1]byte
-	for size := 0; ; {
-		if size >= limit {
-			return "", size, fmt.Errorf("lsp: headers exceed byte cap")
-		}
-		n, err := reader.Read(buf[:])
-		if n > 0 {
-			size++
-			if buf[0] == '\n' {
-				return builder.String(), size, nil
+		select {
+		case <-c.done:
+			return
+		case <-c.ctx.Done():
+			return
+		case id := <-c.replies:
+			ctx, cancel := context.WithTimeout(c.ctx, shutdownWait)
+			err := c.send(ctx, struct {
+				JSONRPC string          `json:"jsonrpc"`
+				ID      json.RawMessage `json:"id"`
+				Result  json.RawMessage `json:"result"`
+			}{JSONRPC: jsonRPCVersion, ID: id, Result: json.RawMessage(jsonNull)})
+			cancel()
+			if err != nil {
+				c.closeTransport()
+				return
 			}
-			builder.WriteByte(buf[0])
-		}
-		if err != nil {
-			return "", size, err
 		}
 	}
 }
 
 // readLoop routes server messages until the transport fails or closes.
-// Notifications are dropped; server requests are answered with a null
-// result (pan implements no server-facing handlers); responses are routed
-// to their pending caller. It closes done exactly once on exit.
+// Notifications are dropped; server requests are queued for a null
+// result; responses are routed to their pending caller. It closes done once.
 func (c *Client) readLoop() {
 	defer close(c.done)
 	defer func() {
@@ -240,24 +208,33 @@ func (c *Client) readLoop() {
 		if json.Unmarshal(body, &resp) != nil || resp.JSONRPC != jsonRPCVersion {
 			return
 		}
-		if resp.ID == nil {
-			continue
-		}
+		present, validID := validRPCID(resp.ID)
 		if resp.Method != "" {
-			ctx, cancel := context.WithTimeout(c.ctx, shutdownWait)
-			err := c.send(ctx, struct {
-				JSONRPC string          `json:"jsonrpc"`
-				ID      int64           `json:"id"`
-				Result  json.RawMessage `json:"result"`
-			}{JSONRPC: jsonRPCVersion, ID: *resp.ID, Result: json.RawMessage(jsonNull)})
-			cancel()
-			if err != nil {
+			if !present {
+				continue
+			}
+			if !validID {
+				return
+			}
+			idCopy := slices.Clone(bytes.TrimSpace(resp.ID))
+			select {
+			case c.replies <- idCopy:
+			case <-c.ctx.Done():
+				return
+			default:
 				return
 			}
 			continue
 		}
+		if !present {
+			continue
+		}
+		var id int64
+		if json.Unmarshal(bytes.TrimSpace(resp.ID), &id) != nil {
+			return
+		}
 		c.mu.Lock()
-		ch, ok := c.pending[*resp.ID]
+		ch, ok := c.pending[id]
 		c.mu.Unlock()
 		if !ok {
 			continue

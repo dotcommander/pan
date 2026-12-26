@@ -2,6 +2,7 @@ package review
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -47,5 +48,24 @@ func TestModelCacheEvictsAndReloadMerges(t *testing.T) {
 	merged := readCacheEntries(cachePath(opts))
 	if len(merged) != 2 || merged["k1"].Score != 5 || merged["k2"].Score != 6 {
 		t.Fatalf("reload-merge lost entries: %+v", merged)
+	}
+}
+
+func TestPersistDiskCacheRefusesToOverwriteCorruptOrOversizedCache(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	opts := ModelOptions{CacheDir: dir}
+	corrupt := []byte("{not json")
+	if err := os.WriteFile(cachePath(opts), corrupt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := modelScoreCache{entries: map[string]cachedModelScore{}}
+	storeModelScore(opts, &c, "k1", cachedModelScore{Score: 4, Summary: "s1"})
+	if err := persistDiskCache(opts, &c); err == nil {
+		t.Fatal("expected persistDiskCache to fail on corrupt cache file")
+	}
+	after, err := os.ReadFile(cachePath(opts))
+	if err != nil || string(after) != string(corrupt) {
+		t.Fatalf("corrupt cache file was overwritten: %q, %v", after, err)
 	}
 }

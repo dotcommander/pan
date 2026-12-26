@@ -101,20 +101,31 @@ func evictModelCache(entries map[string]cachedModelScore, limit int) {
 
 func cachePath(o ModelOptions) string { return filepath.Join(o.CacheDir, "verdicts-v2.json") }
 
-func readCacheEntries(path string) map[string]cachedModelScore {
+func loadCacheEntries(path string) (map[string]cachedModelScore, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, maxModelCacheBytes+1))
-	if err != nil || len(data) > maxModelCacheBytes {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxModelCacheBytes {
+		return nil, fmt.Errorf("model cache exceeds %d bytes", maxModelCacheBytes)
 	}
 	entries := map[string]cachedModelScore{}
-	if json.Unmarshal(data, &entries) != nil {
-		return nil
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, err
 	}
+	return entries, nil
+}
+
+func readCacheEntries(path string) map[string]cachedModelScore {
+	entries, _ := loadCacheEntries(path)
 	return entries
 }
 
@@ -149,7 +160,10 @@ func persistDiskCache(o ModelOptions, cache *modelScoreCache) error {
 	}
 	lockPath := filepath.Join(o.CacheDir, "verdicts-v2.lock")
 	return withModelCacheLock(lockPath, func() error {
-		merged := readCacheEntries(cachePath(o))
+		merged, err := loadCacheEntries(cachePath(o))
+		if err != nil {
+			return fmt.Errorf("read model cache: %w", err)
+		}
 		if merged == nil {
 			merged = make(map[string]cachedModelScore, len(dirty))
 		}

@@ -63,7 +63,7 @@ func assertReviewBriefExcludesWorkspace(t *testing.T, snap analyze.Snapshot, res
 			t.Fatalf("workspace artifact leaked into read queue: %#v", item)
 		}
 	}
-	hygiene, ok := result["workspace_hygiene"].(reviewBriefHygiene)
+	hygiene, ok := result["workspace_hygiene"].(ReviewBriefHygiene)
 	if !ok {
 		t.Fatalf("workspace_hygiene type = %T", result["workspace_hygiene"])
 	}

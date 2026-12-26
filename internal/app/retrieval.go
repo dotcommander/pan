@@ -230,7 +230,7 @@ type mapInputResult struct {
 }
 
 func (s Service) mapInputs(ctx context.Context, root string, opts codemap.Options) (mapInputResult, error) {
-	snap, err := s.buildSnapshot(ctx, root, s.sourceAnalysisConfig(ctx, root))
+	snap, err := s.Snapshot(ctx, root)
 	if err != nil {
 		return mapInputResult{}, err
 	}
@@ -343,7 +343,7 @@ func (s Service) CacheStatus(ctx context.Context, root, dir string) (cache.Statu
 	if err != nil {
 		return cache.Status{}, err
 	}
-	return cache.Inspect(ctx, root, dir, s.deps.Config), nil
+	return cache.Inspect(ctx, root, dir, s.sourceAnalysisConfig(ctx, root)), nil
 }
 
 // CacheWarm builds one bounded analysis pass for root and stores it under
@@ -354,17 +354,18 @@ func (s Service) CacheWarm(ctx context.Context, root, dir string) (analyze.Snaps
 	if err != nil {
 		return analyze.Snapshot{}, cache.Status{}, err
 	}
+	cfg := s.sourceAnalysisConfig(ctx, root)
 	live := s
 	live.deps.SnapshotSource = liveSnapshotSource
-	snap, err := live.Snapshot(ctx, root)
+	snap, err := live.buildSnapshot(ctx, root, cfg)
 	if err != nil {
 		return analyze.Snapshot{}, cache.Status{}, err
 	}
 	stamps := snap.Stamps()
-	if _, err := cache.Store(dir, root, s.deps.Config, snap, stamps); err != nil {
+	if _, err := cache.Store(dir, root, cfg, snap, stamps); err != nil {
 		return snap, cache.Status{}, err
 	}
-	status := cache.Inspect(ctx, root, dir, s.deps.Config)
+	status := cache.Inspect(ctx, root, dir, cfg)
 	if !status.Usable || status.Stale {
 		return snap, status, fmt.Errorf("cache warm did not produce a fresh usable cache: %s", status.Reason)
 	}

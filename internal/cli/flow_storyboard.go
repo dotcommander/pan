@@ -98,6 +98,10 @@ func (c FlowStoryboardCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx co
 		return err
 	}
 	if c.Output == "" {
+		if root.Format != formatJSON && c.DocumentFormat == "text" && isTerminalWriter(deps.Out) {
+			_, err := deps.Out.Write(body)
+			return err
+		}
 		return emitResult(kctx, root, deps, absRoot, sb)
 	}
 	return c.writeDocument(kctx, root, deps, absRoot, body)

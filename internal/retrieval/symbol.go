@@ -81,6 +81,9 @@ func SymbolContext(snap analyze.Snapshot, ranked []ranking.RankedFile, query str
 	}
 	matches := Find(ranked, parsed.Name, opts.Kind, opts.File)
 	if len(matches) == 0 {
+		if suggestions := SuggestSymbols(ranked, parsed.Name, 3); len(suggestions) > 0 {
+			return SymbolResult{}, fmt.Errorf("symbol %q not found; try: %s", query, strings.Join(suggestions, ", "))
+		}
 		return SymbolResult{}, fmt.Errorf("symbol %q not found", query)
 	}
 	match := matches[0]

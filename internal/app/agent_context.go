@@ -53,7 +53,8 @@ func (a *AgentServeState) captureSources(ctx context.Context, snap analyze.Snaps
 	// Live builds and validated cache loads both bracket their source reads
 	// with stamp walks. Carry that receipt forward and reject intervening
 	// metadata changes without reading admitted source a second time.
-	verifiedStamps, err := analyze.Stamps(ctx, a.root, a.service.deps.Config)
+	cfg := a.service.sourceAnalysisConfig(ctx, a.root)
+	verifiedStamps, err := analyze.Stamps(ctx, a.root, cfg)
 	if err != nil {
 		return err
 	}
@@ -167,11 +168,12 @@ func (a *AgentServeState) AgentVerify(ctx context.Context, doc review.Document) 
 }
 
 func (a *AgentServeState) sourcesFresh(ctx context.Context) bool {
-	stamps, err := analyze.Stamps(ctx, a.root, a.service.deps.Config)
+	cfg := a.service.sourceAnalysisConfig(ctx, a.root)
+	stamps, err := analyze.Stamps(ctx, a.root, cfg)
 	if err != nil || !agentSameStamps(a.stamps, stamps) {
 		return false
 	}
-	maxBytes := a.service.deps.Config.Normalized().MaxFileBytes
+	maxBytes := cfg.MaxFileBytes
 	for path, fingerprint := range a.hashes {
 		if ctx.Err() != nil {
 			return false

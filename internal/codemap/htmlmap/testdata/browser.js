@@ -108,6 +108,32 @@
     check(frames.size === 1, 'resize was not coalesced');
     flushFrames();
     check(edge === select('path.edge') && edge.getAttribute('d'), 'resize replaced the edge');
+
+    const groupButtons = [...document.querySelectorAll('#groups button')];
+    groupButtons[0].focus();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    check(document.activeElement === groupButtons[1], 'ArrowDown did not move focus in groups');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    check(document.activeElement === groupButtons[0], 'ArrowUp did not move focus back in groups');
+
+    query('OtherExport');
+    select('#symbols button').click();
+    const reveal = select('#details [data-action="reveal"]');
+    check(Boolean(reveal), 'missing reveal action in details');
+    reveal.click();
+    check(select('#groups button').getAttribute('aria-pressed') === 'true', 'reveal did not select owning group');
+    check(select('#files button:last-child').getAttribute('aria-pressed') === 'true', 'reveal did not select owning file');
+    const copy = select('#details [data-action="copy"]');
+    check(Boolean(copy), 'missing copy action in details');
+    copy.click();
+    check(copy.textContent === 'Copied' && announcement.textContent.includes('b.go:1'), 'copy action did not update status');
+
+    const reset = select('#reset-view');
+    check(reset && !reset.hidden, 'reset view should be visible while filtered');
+    reset.click();
+    check(reset.hidden, 'reset view did not hide after reset');
+    check(!search.value && !exported.checked && !select('#details h4'), 'reset view did not clear filters and details');
+    check(!select('#groups [aria-pressed="true"]') && !select('#files [aria-pressed="true"]'), 'reset view did not clear group/file selection');
     result.textContent = 'passed';
   } catch (error) {
     result.textContent = error.message;

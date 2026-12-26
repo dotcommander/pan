@@ -25,7 +25,7 @@ func (t Toolchain) RunPackage(ctx context.Context, dir, sourceFile string) (Test
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, cmdGo)
+	cmd := exec.Command(cmdGo)
 	cmd.Args = []string{cmdGo, goTestSubcommand, "-json", "-count=1", "-timeout", timeout.String(), "."}
 	cmd.Dir = pkg
 	cmd.Env = ownedprocess.ScrubEnv(os.Environ())

@@ -277,6 +277,9 @@ func (HygieneCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Con
 	if err != nil {
 		return err
 	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeHygiene(deps.Out, snap, hygiene)
+	}
 	return emit(kctx, root, deps, snap, hygiene)
 }
 
@@ -299,6 +302,9 @@ func (c ChangesCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.C
 	snap, changes, err := deps.App.Changes(ctx, root.Repo, c.Days, c.Top)
 	if err != nil {
 		return err
+	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeChanges(deps.Out, snap, changes)
 	}
 	return emit(kctx, root, deps, snap, changes)
 }

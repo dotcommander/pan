@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,5 +76,81 @@ func TestBriefIncompleteAnalysisIncludesEffectiveBoundsWithoutAnotherCommand(t *
 		if strings.Join(command.Args, " ") == "config print" {
 			t.Fatalf("brief required redundant config call: %#v", result.NextCommands)
 		}
+	}
+}
+
+func TestBriefExcludesIgnoredWorkspaceEvenWithLegacyUserExcludes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	files := map[string]string{
+		".gitignore":               "scratch/\n",
+		"go.mod":                   "module example.com/legacy\n\ngo 1.25\n",
+		"internal/cache.go":        "package internal\nfunc Fresh() {}\n",
+		"scratch/ignored.go":       "package scratch\nfunc Ignored() {}\n",
+		".work/noise/artifact1.go": "package noise\nfunc One() {}\n",
+		".work/noise/artifact2.go": "package noise\nfunc Two() {}\n",
+		".work/noise/artifact3.go": "package noise\nfunc Three() {}\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("git", "init", "-q")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	cfg := config.Default()
+	cfg.Exclude = []string{".git", "vendor"}
+	cfg.MaxFiles = 4
+	svc := New(Deps{Config: cfg, SnapshotSource: "live"})
+
+	brief, err := svc.Brief(context.Background(), root, "cache fresh", 4000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !brief.Coverage.Complete {
+		t.Fatalf("brief incomplete: %#v", brief.Coverage)
+	}
+	if len(brief.Entries) != 1 || brief.Entries[0].Path != "internal/cache.go" {
+		t.Fatalf("brief entries = %#v, want internal/cache.go only", brief.Entries)
+	}
+
+	snap, matches, err := svc.Find(context.Background(), root, "Fresh", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Status.Complete || len(matches) != 1 || matches[0].File != "internal/cache.go" {
+		t.Fatalf("find complete=%v matches=%#v", snap.Status.Complete, matches)
+	}
+
+	ovSnap, ov, err := svc.Overview(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ovSnap.Status.Complete || ov.Files > 3 {
+		t.Fatalf("overview complete=%v files=%d", ovSnap.Status.Complete, ov.Files)
+	}
+
+	callSnap, _, err := svc.Calls(context.Background(), root, "Frsh", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !callSnap.Status.Complete {
+		t.Fatalf("calls incomplete: %#v", callSnap.Status)
+	}
+	foundSuggestion := false
+	for _, d := range callSnap.Diagnostics {
+		if strings.Contains(d.Message, "try symbol: Fresh") {
+			foundSuggestion = true
+		}
+	}
+	if !foundSuggestion {
+		t.Fatalf("calls diagnostics missing suggestion: %#v", callSnap.Diagnostics)
 	}
 }

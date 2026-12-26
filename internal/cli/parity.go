@@ -104,6 +104,9 @@ func (c ReviewBriefCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx conte
 	if err != nil {
 		return err
 	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeReviewBrief(deps.Out, snap, result)
+	}
 	return emit(kctx, root, deps, snap, result)
 }
 
@@ -131,6 +134,9 @@ func (c ReviewRisksCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx conte
 	snap, result, err := deps.App.RisksWithOptions(ctx, root.Repo, c.options())
 	if err != nil {
 		return err
+	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeRisks(deps.Out, snap, result, c.Detail)
 	}
 	return emit(kctx, root, deps, snap, projectRiskReport(result, c.Detail))
 }

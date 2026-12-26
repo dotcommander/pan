@@ -3,12 +3,15 @@ package improve
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dotcommander/pan/internal/atomicfile"
 )
 
 // HistorySchema stamps every local improve history record.
@@ -80,6 +83,10 @@ func (h *History) Append(rec Record) error {
 		return fmt.Errorf("open history: %w", err)
 	}
 	defer func() { _ = f.Close() }()
+	if lockErr := atomicfile.LockExclusive(f); lockErr != nil {
+		return fmt.Errorf("lock history: %w", lockErr)
+	}
+	defer func() { _ = atomicfile.Unlock(f) }()
 	if _, writeErr := f.Write(append(line, '\n')); writeErr != nil {
 		return fmt.Errorf("write history: %w", writeErr)
 	}
@@ -134,6 +141,9 @@ func (h *History) Load() ([]Record, error) {
 			continue
 		}
 		if err != nil {
+			if line.eof && !line.terminated && isTruncatedHistoryJSON(err) {
+				break
+			}
 			return nil, fmt.Errorf("parse history line %d: %w", lineNumber, err)
 		}
 		var extra any
@@ -151,11 +161,16 @@ func (h *History) Load() ([]Record, error) {
 	return records, nil
 }
 
+func isTruncatedHistoryJSON(err error) bool {
+	return errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "unexpected end of JSON input")
+}
+
 // historyLineReader exposes exactly one JSONL line without buffering it whole.
 type historyLineReader struct {
-	reader *bufio.Reader
-	done   bool
-	eof    bool
+	reader     *bufio.Reader
+	done       bool
+	eof        bool
+	terminated bool
 }
 
 func (r *historyLineReader) Read(p []byte) (int, error) {
@@ -174,6 +189,7 @@ func (r *historyLineReader) Read(p []byte) (int, error) {
 		n++
 		if b == '\n' {
 			r.done = true
+			r.terminated = true
 			break
 		}
 	}

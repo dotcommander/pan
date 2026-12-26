@@ -81,6 +81,9 @@ func (c CallsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Con
 	if err != nil {
 		return emitCallError(kctx, root, deps, c.Symbol, err)
 	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeCallEdges(deps.Out, snap, "CALL EDGES", c.Symbol, edges)
+	}
 	return emit(kctx, root, deps, snap, edges)
 }
 
@@ -118,6 +121,9 @@ func runImpact(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, o
 	snap, edges, err := deps.App.Callers(ctx, root.Repo, opts.Selector, opts.Depth)
 	if err != nil {
 		return emitCallError(kctx, root, deps, opts.Selector, err)
+	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeCallEdges(deps.Out, snap, "INCOMING CALLERS", opts.Selector, edges)
 	}
 	result := map[string]any{"selector": opts.Selector, "edges": edges}
 	return emit(kctx, root, deps, snap, result)

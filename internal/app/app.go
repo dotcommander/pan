@@ -14,6 +14,7 @@ import (
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/ranking"
 	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
 )
@@ -44,13 +45,13 @@ func New(deps Deps) Service { return Service{deps: deps} }
 // Snapshot builds one bounded analysis snapshot for root, including the
 // discovered agent-instruction assets.
 func (s Service) Snapshot(ctx context.Context, root string) (analyze.Snapshot, error) {
-	return s.buildSnapshot(ctx, root, s.deps.Config)
+	return s.buildSnapshot(ctx, root, s.sourceAnalysisConfig(ctx, root))
 }
 
 // SnapshotWithMaxBytes applies a report-local source-read bound without
 // mutating the service configuration or any target files.
 func (s Service) SnapshotWithMaxBytes(ctx context.Context, root string, maxBytes int64) (analyze.Snapshot, error) {
-	cfg := s.deps.Config
+	cfg := s.sourceAnalysisConfig(ctx, root)
 	if maxBytes > 0 {
 		cfg.MaxFileBytes = maxBytes
 	}
@@ -145,13 +146,19 @@ func (s Service) Calls(ctx context.Context, root, selector string, depth int) (a
 	if selector == "" {
 		return snap, nil, errors.New("symbol selector is required")
 	}
-	match, err := selectCallSymbol(ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{}), selector)
+	ranked := ranking.Rank(snap, repo.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
+	match, err := selectCallSymbol(ranked, selector)
 	if err != nil {
 		return snap, nil, err
 	}
 	result := selectedCallEdges(snap, selector, match)
 	if len(result) == 0 {
 		snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{Level: levelInfo, Message: "no matching calls found in analyzed graph"})
+		if match == nil {
+			if suggestions := retrieval.SuggestSymbols(ranked, selector, 3); len(suggestions) > 0 {
+				snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{Level: levelInfo, Message: "try symbol: " + strings.Join(suggestions, ", ")})
+			}
+		}
 	}
 	if depth < 1 {
 		return snap, nil, errors.New("depth must be positive")

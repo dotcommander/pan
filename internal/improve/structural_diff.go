@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/ownedprocess"
 )
 
 // StructuralMetrics is the fee-eligible top-level declaration delta for a
@@ -151,8 +153,9 @@ func listActiveGoFiles(ctx context.Context, directory string) ([]string, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-json", ".")
+	cmd := exec.Command("go", "list", "-e", "-json", ".")
 	cmd.Dir = directory
+	cmd.Env = append(ownedprocess.ScrubEnv(os.Environ()), "GOTOOLCHAIN=local", "CGO_ENABLED=0")
 	captured, err := captureImproveCommand(ctx, cmd)
 	out := captured.Stdout
 	if ctxErr := ctx.Err(); ctxErr != nil {

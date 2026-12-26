@@ -28,8 +28,9 @@ func (s Service) orphansFromSnapshot(ctx context.Context, snap analyze.Snapshot,
 		report, err := scan.Orphans(ctx, snap, top)
 		return snap, report, err
 	}
-	service := lsp.NewService(s.deps.Config.Lsp, s.deps.Config.Exclude)
-	if !orphanWorkspaceFresh(ctx, snap, s.deps.Config) {
+	cfg := s.sourceAnalysisConfig(ctx, snap.Root)
+	service := lsp.NewService(cfg.Lsp, cfg.Exclude)
+	if !orphanWorkspaceFresh(ctx, snap, cfg) {
 		snap = orphanStaleSnapshot(snap)
 		report, err := scan.Orphans(ctx, snap, top)
 		return snap, report, err
@@ -65,7 +66,7 @@ func (s Service) orphansFromSnapshot(ctx context.Context, snap analyze.Snapshot,
 		})
 		return err
 	})
-	if err == nil && semanticUsed && !orphanWorkspaceFresh(ctx, snap, s.deps.Config) {
+	if err == nil && semanticUsed && !orphanWorkspaceFresh(ctx, snap, cfg) {
 		snap = orphanStaleSnapshot(snap)
 		report, err = scan.Orphans(ctx, snap, top)
 	}

@@ -148,6 +148,13 @@
       highlight(id, true);
       onSelect(id, byID, incident.get(id));
     }
+    function clear() {
+      if (selectedID === null) return;
+      buttons.get(selectedID)?.setAttribute('aria-pressed', 'false');
+      highlight(selectedID, false);
+      selectedID = null;
+      svg.classList.remove('has-selection');
+    }
     if (!nodes.length) {
       host.classList.add('empty');
       host.textContent = 'No selected groups in this map.';
@@ -163,7 +170,7 @@
         });
       }, { passive: true });
     }
-    return { select };
+    return { select, clear };
   }
   window.PanGraph = { draw };
 })();

@@ -553,7 +553,7 @@ func (r *providerReader) lspQuery(ctx context.Context, args map[string]any) (str
 	if line < 0 || character < 0 {
 		return "", errors.New("lsp_query line and character are invalid")
 	}
-	result, err := lsp.NewService(config.Default().Lsp, r.excludes()).Query(ctx, r.root, lsp.QueryRequest{Capability: capability, File: full, Line: line, Column: character})
+	result, err := r.runSanitizedLSP(ctx, lsp.NewService(config.Default().Lsp, r.excludes()), capability, full, rel, line, character)
 	if err != nil {
 		return "", err
 	}
@@ -652,10 +652,24 @@ func (r *providerReader) filterSnapshot(snap analyze.Snapshot) analyze.Snapshot 
 	edges := make([]analyze.Edge, 0, len(snap.Edges))
 	for _, edge := range snap.Edges {
 		if allowed[edge.Location.Path] {
+			if edge.Target != nil && !allowed[edge.Target.Path] {
+				edge.Target = nil
+				if edge.Confidence == analyze.ConfidenceConfirmed {
+					edge.Confidence = analyze.ConfidenceLexical
+				}
+			}
 			edges = append(edges, edge)
 		}
 	}
+	captured := make(map[string][]byte, len(allowed))
+	for path, data := range snap.Captured {
+		if allowed[path] {
+			captured[path] = data
+		}
+	}
 	snap.Files, snap.Symbols, snap.Edges = files, symbols, edges
+	snap.Captured = captured
+	snap.GoSyntax = nil
 	return snap
 }
 

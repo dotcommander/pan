@@ -97,3 +97,47 @@ func TestSemanticGoCallsPreserveCrossPackageTargets(t *testing.T) {
 		t.Fatalf("confirmed call counts = %v, want main and Run once each", counts)
 	}
 }
+
+func TestSemanticGoEnvScrubsSecretsAndSkipsPartiallyCapturedPackage(t *testing.T) {
+	// t.Setenv mutates process-global environment, so run serially.
+	t.Setenv("OPENAI_API_KEY", "sk-secret")
+	t.Setenv("PAN_API_KEY", "pan-secret")
+	t.Setenv("GITHUB_TOKEN", "ghp-secret")
+	env := semanticGoEnv()
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	for _, banned := range []string{"OPENAI_API_KEY=", "PAN_API_KEY=", "GITHUB_TOKEN="} {
+		if strings.Contains(joined, "\n"+banned) {
+			t.Fatalf("semanticGoEnv leaked %s", banned)
+		}
+	}
+	for _, want := range []string{"GOPACKAGESDRIVER=off", "GOTOOLCHAIN=local", "CGO_ENABLED=0"} {
+		if !strings.Contains(joined, "\n"+want+"\n") {
+			t.Fatalf("semanticGoEnv missing %s", want)
+		}
+	}
+
+	root := t.TempDir()
+	for path, source := range map[string]string{
+		"go.mod":         "module example.test/partial\n\ngo 1.25\n",
+		"p/kept.go":      "package p\nfunc Kept() {}\n",
+		"p/oversized.go": "package p\n// " + strings.Repeat("x", 200) + "\n",
+	} {
+		abs := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Default()
+	cfg.MaxFileBytes = 128
+	snap, err := Build(context.Background(), root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &builder{snap: snap}
+	if got := b.admittedGoPatterns(semanticGoPatterns(snap.Files)); len(got) != 0 {
+		t.Fatalf("admittedGoPatterns = %v, want empty for partially captured package", got)
+	}
+}

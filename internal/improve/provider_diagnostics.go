@@ -44,7 +44,7 @@ func (r *providerReader) lspDiagnostics(ctx context.Context, full, rel string) (
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	output := strings.TrimSpace(joinDiagnosticOutput(stdout.String(), stderr.String()))
+	output := strings.TrimSpace(r.scrubDiagnosticOutput(joinDiagnosticOutput(stdout.String(), stderr.String())))
 	if runErr != nil {
 		return r.encodeDiagnostics(diagnosticResult{
 			Status:     "unavailable",
@@ -52,7 +52,7 @@ func (r *providerReader) lspDiagnostics(ctx context.Context, full, rel string) (
 			File:       rel,
 			Output:     output,
 			Reason:     lsp.ReasonQueryFailed,
-			Detail:     boundedDiagnosticDetail(diagnosticFailureDetail(runErr, stderr.String())),
+			Detail:     boundedDiagnosticDetail(r.scrubDiagnosticOutput(diagnosticFailureDetail(runErr, stderr.String()))),
 			Truncated:  stdout.truncated || stderr.truncated,
 		})
 	}

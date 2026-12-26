@@ -14,8 +14,10 @@
   const detailsPrompt = detailsHost.firstElementChild;
   const selectionStatus = document.getElementById('selection-status');
   const neighborsHost = document.getElementById('neighbors');
+  const neighborsPrompt = neighborsHost.firstElementChild;
   const search = document.getElementById('search');
   const exported = document.getElementById('exported');
+  const resetView = document.getElementById('reset-view');
   const status = document.getElementById('search-status');
   const headings = {
     groups: document.getElementById('groups-heading'),
@@ -26,8 +28,16 @@
   let activeGroup = null, activeFile = null;
   let selectedSymbol = null;
   const groupButtons = new Map();
+  const groupByFile = new Map();
+  for (const node of nodes) {
+    for (const path of node.file_paths || []) if (!groupByFile.has(path)) groupByFile.set(path, node);
+  }
   const graphView = window.PanGraph.draw(graph, showNeighbors);
   if (overviewCount) overviewCount.textContent = String(nodes.length);
+
+  function syncReset() {
+    if (resetView) resetView.hidden = !(activeGroup || activeFile || selectedSymbol || search.value || exported.checked);
+  }
 
   function text(tag, value) {
     const element = document.createElement(tag);
@@ -96,6 +106,7 @@
     activeGroup = node; activeFile = null;
     renderFiles();
     if (!search.value) renderSymbols();
+    syncReset();
   }
   function renderGroups() {
     groupsHost.replaceChildren();
@@ -107,6 +118,19 @@
       groupsHost.append(control);
     }
   }
+  function selectFilePath(path) {
+    if (activeFile?.path === path) return;
+    filesHost.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+    for (const control of filesHost.querySelectorAll('button')) {
+      if (control.textContent === path) {
+        control.setAttribute('aria-pressed', 'true');
+        break;
+      }
+    }
+    activeFile = byPath.get(path) || null;
+    if (!search.value) renderSymbols();
+    syncReset();
+  }
   function renderFiles() {
     filesHost.replaceChildren();
     if (!activeGroup) { setHeading(headings.files, 'Files', null); filesHost.append(text('p', 'Select a group.')); return; }
@@ -114,13 +138,7 @@
     setHeading(headings.files, 'Files', paths.length);
     if (!paths.length) filesHost.append(text('p', 'No selected files in this group.'));
     for (const path of paths) {
-      const control = button(path, () => {
-        if (activeFile?.path === path) return;
-        filesHost.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
-        control.setAttribute('aria-pressed', 'true');
-        activeFile = byPath.get(path);
-        if (!search.value) renderSymbols();
-      }, false);
+      const control = button(path, () => selectFilePath(path), false);
       filesHost.append(control);
     }
   }
@@ -142,6 +160,7 @@
     if (!symbol) {
       detailsHost.replaceChildren(detailsPrompt);
       selectionStatus.textContent = '';
+      syncReset();
       return;
     }
     visibleButtons.get(symbol).setAttribute('aria-pressed', 'true');
@@ -164,6 +183,34 @@
       dl.append(text('dt', label), dd);
     }
     detailsHost.append(dl);
+    const actions = document.createElement('div');
+    actions.className = 'detail-actions';
+    const ownerNode = groupByFile.get(file.path);
+    if (ownerNode) {
+      const reveal = text('button', 'Reveal in group');
+      reveal.type = 'button';
+      reveal.className = 'detail-action';
+      reveal.dataset.action = 'reveal';
+      reveal.addEventListener('click', () => {
+        graphView.select(ownerNode.id);
+        selectFilePath(file.path);
+        filesHost.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      actions.append(reveal);
+    }
+    const copy = text('button', 'Copy path:line');
+    copy.type = 'button';
+    copy.className = 'detail-action';
+    copy.dataset.action = 'copy';
+    copy.addEventListener('click', () => {
+      const loc = `${file.path}:${symbol.line || 1}`;
+      navigator.clipboard?.writeText?.(loc).catch(() => {});
+      copy.textContent = 'Copied';
+      selectionStatus.textContent = `Copied ${loc}.`;
+    });
+    actions.append(copy);
+    detailsHost.append(actions);
+    syncReset();
   }
   function symbolButton(file, symbol) {
     const element = button('', () => showDetails(file, symbol), false);
@@ -226,6 +273,7 @@
         : 'Select a file or search all embedded symbols.';
     }
     appendPage(firstPage);
+    syncReset();
   }
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -236,7 +284,34 @@
       search.focus(); search.select();
     } else if (event.key === 'Escape' && document.activeElement === search) {
       search.value = ''; renderSymbols(); search.blur();
+    } else if (!typing && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End')) {
+      const parent = document.activeElement?.parentElement;
+      if (parent === groupsHost || parent === filesHost || parent === symbolsHost) {
+        const items = [...parent.querySelectorAll('button')];
+        const idx = items.indexOf(document.activeElement);
+        if (idx !== -1 && items.length > 0) {
+          event.preventDefault();
+          const next = event.key === 'Home' ? 0
+            : event.key === 'End' ? items.length - 1
+            : event.key === 'ArrowDown' ? (idx + 1) % items.length
+            : (idx - 1 + items.length) % items.length;
+          items[next].focus();
+        }
+      }
     }
+  });
+  resetView?.addEventListener('click', () => {
+    search.value = '';
+    exported.checked = false;
+    graphView.clear();
+    groupButtons.get(activeGroup?.id)?.setAttribute('aria-pressed', 'false');
+    activeGroup = null;
+    activeFile = null;
+    if (neighborsPrompt) neighborsHost.replaceChildren(neighborsPrompt);
+    showDetails(null, null);
+    renderFiles();
+    renderSymbols();
+    syncReset();
   });
   search.addEventListener('input', () => {
     if (pendingRender === null) pendingRender = requestAnimationFrame(() => {

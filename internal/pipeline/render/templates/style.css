@@ -62,6 +62,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+body > p[role="status"] {
+  position: sticky;
+  top: 12px;
+  z-index: 30;
+  margin: 0 0 20px;
+  padding: 10px 14px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-edge);
+  border-left: 3px solid var(--amber-edge);
+  border-radius: 8px;
+  color: var(--amber-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
 /* ─── Header ─────────────────────────────────────────────────────── */
 header {
   margin-bottom: 48px;
