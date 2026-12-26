@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -86,5 +87,12 @@ end
 `
 	if string(updated) != want {
 		t.Errorf("got:\n%s\nwant:\n%s", string(updated), want)
+	}
+}
+
+func TestReleaseFetchArgsNeutralizeUserTagPruning(t *testing.T) {
+	args := releaseFetchArgs()
+	if !slices.Contains(args, "--no-prune-tags") {
+		t.Fatalf("releaseFetchArgs = %v, want --no-prune-tags override", args)
 	}
 }

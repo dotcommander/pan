@@ -136,5 +136,7 @@ func samePaths(observed []string, expected ...string) bool {
 }
 
 func releaseFetchArgs() []string {
-	return []string{"fetch", "--no-prune", "--no-tags", "origin"}
+	// --no-prune-tags overrides a user fetch.pruneTags=true setting, which
+	// otherwise makes fetch try to reconcile every local tag with origin.
+	return []string{"fetch", "--no-prune", "--no-tags", "--no-prune-tags", "origin"}
 }

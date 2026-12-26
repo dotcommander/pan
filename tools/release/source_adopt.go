@@ -45,7 +45,7 @@ func (w *releaseWorkflow) adoptSourceState(ctx context.Context) error {
 	if localTag == "" {
 		// Materialize the published tag locally; an exact refspec avoids
 		// depending on fetch tag auto-following.
-		if err := w.proc.stream(ctx, w.root, nil, "git", "fetch", "--no-tags", "origin",
+		if err := w.proc.stream(ctx, w.root, nil, "git", "fetch", "--no-tags", "--no-prune-tags", "origin",
 			"refs/tags/"+w.tag+":refs/tags/"+w.tag); err != nil {
 			return err
 		}
