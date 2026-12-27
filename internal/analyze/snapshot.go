@@ -51,15 +51,15 @@ const (
 // and every skipped path through Status.Skipped. The result is deterministic:
 // two runs over the same tree produce deeply equal snapshots.
 func Build(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
-	return build(ctx, root, cfg, true, false)
+	return build(ctx, root, cfg, true)
 }
 
 // Capture builds a snapshot from bounded source bytes without a live Go loader.
 func Capture(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
-	return build(ctx, root, cfg, false, false)
+	return build(ctx, root, cfg, false)
 }
 
-func build(ctx context.Context, root string, cfg config.Config, semanticGo, goProjection bool) (Snapshot, error) {
+func build(ctx context.Context, root string, cfg config.Config, semanticGo bool) (Snapshot, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve root: %w", err)
@@ -68,11 +68,11 @@ func build(ctx context.Context, root string, cfg config.Config, semanticGo, goPr
 	if err != nil || !info.IsDir() {
 		return Snapshot{}, fmt.Errorf("repository root must be a directory: %s", root)
 	}
-	before, err := stamps(ctx, root, cfg, goProjection)
+	before, err := Stamps(ctx, root, cfg)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	b := &builder{ctx: ctx, cfg: cfg.Normalized(), complete: true, goProjection: goProjection}
+	b := &builder{ctx: ctx, cfg: cfg.Normalized(), complete: true}
 	scope, scopeErr := os.OpenRoot(root)
 	if scopeErr != nil {
 		return Snapshot{}, fmt.Errorf("open repository root: %w", scopeErr)
@@ -85,7 +85,7 @@ func build(ctx context.Context, root string, cfg config.Config, semanticGo, goPr
 		return Snapshot{}, fmt.Errorf("walk repository: %w", walkErr)
 	}
 	out := b.finalizeWithGo(semanticGo)
-	after, err := stamps(ctx, root, cfg, goProjection)
+	after, err := Stamps(ctx, root, cfg)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -124,23 +124,22 @@ func changedStamps(a, b map[string]FileStamp) bool {
 // builder accumulates one analysis pass. It is confined to Build and its
 // methods; only the finalized Snapshot escapes.
 type builder struct {
-	goProjection bool
-	scope        *os.Root
-	treeSitter   treeSitterAnalysis
-	ctx          context.Context
-	cfg          config.Config
-	resolver     *ModuleResolver
-	snap         Snapshot
-	total        int64
-	nodes        int
-	complete     bool
-	limits       []string
-	skipped      []string
-	diags        []Diagnostic
-	references   map[string][]sourceReference
-	bindings     map[string][]sourceBinding
-	shadows      map[string]map[string]bool
-	readSkipped  map[string]bool
+	scope       *os.Root
+	treeSitter  treeSitterAnalysis
+	ctx         context.Context
+	cfg         config.Config
+	resolver    *ModuleResolver
+	snap        Snapshot
+	total       int64
+	nodes       int
+	complete    bool
+	limits      []string
+	skipped     []string
+	diags       []Diagnostic
+	references  map[string][]sourceReference
+	bindings    map[string][]sourceBinding
+	shadows     map[string]map[string]bool
+	readSkipped map[string]bool
 }
 
 func (b *builder) visit(path string, d fs.DirEntry, walkErr error) error {
@@ -162,14 +161,6 @@ func (b *builder) visit(path string, d fs.DirEntry, walkErr error) error {
 	if rel == "." {
 		return nil
 	}
-	if b.goProjection {
-		if d.IsDir() && goProjectionExcludedDir(d.Name()) {
-			return b.visitExcluded(slashRel, d)
-		}
-		if !d.IsDir() && !strings.HasSuffix(slashRel, ".go") && slashRel != "go.mod" && slashRel != "package.json" {
-			return nil
-		}
-	}
 	if excludedEntry(slashRel, d.IsDir(), b.cfg.Exclude, b.cfg.IncludePaths) {
 		return b.visitExcluded(slashRel, d)
 	}
@@ -183,7 +174,7 @@ func (b *builder) visit(path string, d fs.DirEntry, walkErr error) error {
 	if !admitted {
 		return nil
 	}
-	limit := min(b.captureFileLimit(slashRel), b.cfg.MaxTotalBytes-b.total)
+	limit := min(b.cfg.MaxFileBytes, b.cfg.MaxTotalBytes-b.total)
 	var contents []byte
 	var readErr error
 	if b.scope != nil {
@@ -247,7 +238,7 @@ func (b *builder) admitEntry(slashRel string, d fs.DirEntry) (fs.FileInfo, bool,
 		b.skip(slashRel, reasonStatError)
 		return nil, false, nil
 	}
-	if info.Size() > b.captureFileLimit(slashRel) {
+	if info.Size() > b.cfg.MaxFileBytes {
 		b.skip(slashRel, reasonOversized)
 		b.limit(limitMaxFileBytes)
 		return nil, false, nil
@@ -259,19 +250,9 @@ func (b *builder) admitEntry(slashRel string, d fs.DirEntry) (fs.FileInfo, bool,
 	return info, true, nil
 }
 
-func (b *builder) captureFileLimit(path string) int64 {
-	if b.goProjection && (path == "go.mod" || path == "package.json") {
-		return 1_000_000
-	}
-	return b.cfg.MaxFileBytes
-}
-
 func (b *builder) parseSource(file File, contents []byte) {
 	if file.Language == LanguageGo {
 		b.parseGoBytes(contents, file.Path)
-		return
-	}
-	if b.goProjection {
 		return
 	}
 	parsed, err := b.treeSitter.parse(contents, file.Path, file.Language)
@@ -314,14 +295,11 @@ func (b *builder) parseGoBytes(contents []byte, rel string) {
 	if b.snap.GoSyntax == nil {
 		b.snap.GoSyntax = newGoSyntax()
 	}
-	file, err := b.snap.GoSyntax.parse(rel, contents, b.goProjection)
+	file, err := b.snap.GoSyntax.parse(rel, contents)
 	fset := b.snap.GoSyntax.FileSet
 	if err != nil {
 		b.complete = false
 		b.diag(Diagnostic{Level: diagnosticWarning, Message: err.Error(), Location: &Location{Path: rel}})
-		return
-	}
-	if b.goProjection {
 		return
 	}
 	pkg := file.Name.Name
@@ -407,9 +385,7 @@ func (b *builder) finalizeWithGo(semanticGo bool) Snapshot {
 	if semanticGo {
 		b.addSemanticGoCalls()
 	}
-	if !b.goProjection {
-		b.resolveReferences()
-	}
+	b.resolveReferences()
 	s := b.snap
 	sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
 	sort.Slice(s.Symbols, func(i, j int) bool {

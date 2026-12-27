@@ -18,8 +18,8 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/buildinfo"
 	"github.com/dotcommander/pan/internal/config"
-	"github.com/dotcommander/pan/internal/pipeline/buildinfo"
 	"github.com/dotcommander/pan/internal/render"
 )
 
@@ -42,7 +42,6 @@ const (
 	doctorCommand  = "doctor"
 	versionCommand = "version"
 	scanCommand    = "scan"
-	flowCommand    = "flow"
 )
 
 // Root is the pan application model: global flags plus the command groups.
@@ -61,7 +60,6 @@ type Root struct {
 	Scan     ScanCmd     `cmd:"" help:"Repository inventory, risk, hygiene, and surface discovery."`
 	Review   ReviewCmd   `cmd:"" help:"Structured audit packets and reports."`
 	Bench    BenchCmd    `cmd:"" help:"Deterministic benchmark harnesses over local datasets."`
-	Clean    CleanCmd    `cmd:"" help:"Cleanup planning and confirmed application."`
 	Improve  ImproveCmd  `cmd:"" help:"Guarded test and refactor workflows; dry-run by default."`
 	Agent    AgentCmd    `cmd:"" help:"Machine protocols for coding agents."`
 	Cache    CacheCmd    `cmd:"" help:"Incremental-analysis cache lifecycle."`
@@ -178,22 +176,15 @@ func requiresConfigLoader(path []string) bool {
 }
 
 func requiresRepositoryBoundary(path []string) bool {
-	if metadataCommand(path) {
-		return false
-	}
-	if len(path) == 1 && path[0] == "commands" {
+	if metadataCommand(path) || (len(path) == 1 && path[0] == "commands") {
 		return false
 	}
 	if slices.Equal(path, []string{"agent", "schema"}) {
 		return false
 	}
-	if slices.Equal(path, []string{"config", "init"}) || slices.Equal(path, []string{"config", "validate"}) || slices.Equal(path, []string{"config", "print"}) {
-		return false
-	}
-	return !slices.Equal(path, []string{flowCommand, "render"}) &&
-		!slices.Equal(path, []string{flowCommand, "validate"}) &&
-		!slices.Equal(path, []string{"context", "pack"}) &&
-		!slices.Equal(path, []string{"review", "import"})
+	return !slices.Equal(path, []string{"config", "init"}) &&
+		!slices.Equal(path, []string{"config", "validate"}) &&
+		!slices.Equal(path, []string{"config", "print"})
 }
 
 // HomeCmd renders the human-first repository dashboard when Pan is invoked

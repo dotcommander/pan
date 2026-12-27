@@ -11,17 +11,17 @@ func TestCommandContextLongLivedCommandsPreserveParentCancellation(t *testing.T)
 
 	parent, cancelParent := context.WithCancel(context.Background())
 	defer cancelParent()
-	ctx, cancel := commandContext(parent, []string{"flow", "serve"}, time.Millisecond)
+	ctx, cancel := commandContext(parent, []string{"agent", "serve"}, time.Millisecond)
 	defer cancel()
 
 	if _, ok := ctx.Deadline(); ok {
-		t.Fatal("flow serve received a command deadline")
+		t.Fatal("agent serve received a command deadline")
 	}
 	cancelParent()
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
-		t.Fatal("flow serve context did not preserve parent cancellation")
+		t.Fatal("agent serve context did not preserve parent cancellation")
 	}
 }
 

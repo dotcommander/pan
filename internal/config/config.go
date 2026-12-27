@@ -23,9 +23,9 @@ import (
 var defaults []byte
 
 // Config is pan's effective runtime configuration: every bounded-analysis
-// limit plus the improve, language-server, and clean policy rules. Zero
-// values mean "use the embedded default" so a partially populated user
-// config file stays valid; Normalized fills them in.
+// limit plus the improve and language-server policy rules. Zero values
+// mean "use the embedded default" so a partially populated user config
+// file stays valid; Normalized fills them in.
 type Config struct {
 	ReviewModelPrompt string        `yaml:"review_model_prompt" json:"review_model_prompt"`
 	ReviewJev         JevRules      `yaml:"review_jev" json:"review_jev"`
@@ -41,9 +41,7 @@ type Config struct {
 	IncludePaths []string         `yaml:"-" json:"-"`
 	Improve      ImproveRules     `yaml:"improve" json:"improve"`
 	Lsp          LspRules         `yaml:"lsp" json:"lsp"`
-	CommandHelp  CommandHelpRules `yaml:"command_help" json:"command_help"`
 	OutgoingGit  OutgoingGitRules `yaml:"outgoing_git" json:"outgoing_git"`
-	Clean        CleanRules       `yaml:"clean" json:"clean"`
 	Structure    StructureRules   `yaml:"structure" json:"structure"`
 }
 
@@ -89,15 +87,6 @@ type ImproveRules struct {
 	MaxWorklistTargets int           `yaml:"max_worklist_targets" json:"max_worklist_targets"`
 	RecentWindow       int           `yaml:"recent_window" json:"recent_window"`
 	StateDir           string        `yaml:"state_dir" json:"state_dir"`
-}
-
-// CleanExpectedFile is one repository-completeness expectation: any of
-// Names satisfies it, Severity weights the score deduction, and Why explains
-// the gap in human terms.
-type CleanExpectedFile struct {
-	Names    []string `yaml:"names" json:"names"`
-	Severity string   `yaml:"severity" json:"severity"`
-	Why      string   `yaml:"why" json:"why"`
 }
 
 // Default returns the configuration encoded in the embedded defaults asset.
@@ -196,7 +185,7 @@ func (c Config) validate() error {
 	if err := c.ReviewJev.validate(); err != nil {
 		return err
 	}
-	return c.Clean.validate()
+	return nil
 }
 
 // validate enforces the language-server policy invariants: bounds must not
@@ -290,17 +279,6 @@ func (r ImproveRules) validate() error {
 	return nil
 }
 
-// isCleanSeverity reports whether s is one of the accepted completeness
-// severity labels.
-func isCleanSeverity(s string) bool {
-	switch s {
-	case "error", "warning", "info":
-		return true
-	default:
-		return false
-	}
-}
-
 // Normalized resolves zero values from the embedded defaults and
 // canonicalizes Exclude without aliasing the input slice.
 func (c Config) Normalized() Config {
@@ -339,8 +317,6 @@ func (c Config) Normalized() Config {
 	c.IncludePaths = slices.Compact(c.IncludePaths)
 	c.Improve = c.Improve.Normalized()
 	c.Lsp = c.Lsp.Normalized()
-	c.Clean = c.Clean.Normalized()
-	c.CommandHelp = c.CommandHelp.Normalized()
 	c.OutgoingGit = c.OutgoingGit.Normalized()
 	return c
 }

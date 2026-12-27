@@ -29,7 +29,6 @@ func commandContext(parent context.Context, path []string, timeout time.Duration
 }
 
 func isLongLivedCommand(path []string) bool {
-	return slices.Equal(path, []string{flowCommand, serveCmd}) ||
-		slices.Equal(path, []string{"agent", serveCmd}) ||
+	return slices.Equal(path, []string{"agent", serveCmd}) ||
 		slices.Equal(path, []string{"agent", "stdio"})
 }

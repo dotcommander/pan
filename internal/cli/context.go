@@ -23,7 +23,6 @@ import (
 type ContextCmd struct {
 	Brief     ContextBriefCmd     `cmd:"" help:"Task-oriented repository summary."`
 	Map       ContextMapCmd       `cmd:"" help:"Ranked, token-budgeted repository map."`
-	Pack      ContextPackCmd      `cmd:"" help:"Compact a captured whole-repository pack."`
 	Task      ContextTaskCmd      `cmd:"" help:"Goal-oriented context packet."`
 	Find      ContextFindCmd      `cmd:"" help:"Symbol search."`
 	Symbol    ContextSymbolCmd    `cmd:"" help:"Symbol detail with source context."`

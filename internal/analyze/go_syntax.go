@@ -6,9 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"strings"
-
-	"github.com/dotcommander/pan/internal/config"
 )
 
 // GoSyntax retains syntax from the capture pass independently of graph budgets.
@@ -24,12 +21,8 @@ func newGoSyntax() *GoSyntax {
 	return &GoSyntax{FileSet: token.NewFileSet(), Files: make(map[string]*ast.File), Errors: make(map[string]error)}
 }
 
-func (g *GoSyntax) parse(path string, contents []byte, syntaxOnly bool) (*ast.File, error) {
-	mode := parser.ParseComments
-	if syntaxOnly {
-		mode |= parser.SkipObjectResolution
-	}
-	file, err := parser.ParseFile(g.FileSet, path, contents, mode)
+func (g *GoSyntax) parse(path string, contents []byte) (*ast.File, error) {
+	file, err := parser.ParseFile(g.FileSet, path, contents, parser.ParseComments)
 	g.ParseCount++
 	g.Files[path] = file
 	if err != nil {
@@ -60,27 +53,8 @@ func (s *Snapshot) EnsureGoSyntax(ctx context.Context) error {
 		if !ok {
 			return fmt.Errorf("Go syntax capture missing: %s", file.Path)
 		}
-		view.parse(file.Path, contents, false)
+		view.parse(file.Path, contents)
 	}
 	s.GoSyntax = view
 	return nil
-}
-
-const (
-	defaultGoCaptureMaxFiles      = 100_000
-	defaultGoCaptureMaxTotalBytes = 512 << 20
-	defaultGoCaptureMaxNodes      = 1_000_000
-)
-
-// CaptureGo captures the pipeline's Go syntax and root manifests. Other assets
-// remain metadata in CapturedStamps so glob and embed resolution needs no reads.
-func CaptureGo(ctx context.Context, root string, cfg config.Config) (Snapshot, error) {
-	cfg.MaxFiles = defaultGoCaptureMaxFiles
-	cfg.MaxTotalBytes = defaultGoCaptureMaxTotalBytes
-	cfg.MaxNodes = defaultGoCaptureMaxNodes
-	return build(ctx, root, cfg, false, true)
-}
-
-func goProjectionExcludedDir(name string) bool {
-	return strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" || name == "testdata"
 }

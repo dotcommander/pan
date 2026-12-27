@@ -69,6 +69,22 @@ func TestSealedSourceCommandMap(t *testing.T) {
 	walkCommandModel(parser.Model.Node, "", func(node *kong.Node, key string) {
 		nodes[strings.ReplaceAll(strings.TrimPrefix(key, "/"), "/", " ")] = node
 	})
+	excisedPhase1Commands := map[string]bool{
+		"flow scan":       true,
+		"flow init":       true,
+		"flow config":     true,
+		"flow render":     true,
+		"flow validate":   true,
+		"flow review":     true,
+		"flow blast":      true,
+		"flow serve":      true,
+		"flow storyboard": true,
+		"clean plan":      true,
+		"clean findings":  true,
+		"clean commands":  true,
+		"clean apply":     true,
+		"clean missing":   true,
+	}
 	seen := map[string]bool{}
 	for _, mapping := range contract.Commands {
 		if seen[mapping.Source] {
@@ -78,6 +94,12 @@ func TestSealedSourceCommandMap(t *testing.T) {
 		product, _, _ := strings.Cut(mapping.Source, " ")
 		if len(contract.Revisions[product]) != 40 {
 			t.Errorf("missing source revision for %s", product)
+		}
+		if excisedPhase1Commands[mapping.Pan] {
+			if nodes[mapping.Pan] != nil {
+				t.Errorf("excised command %s still registered", mapping.Pan)
+			}
+			continue
 		}
 		node := nodes[mapping.Pan]
 		if node == nil {

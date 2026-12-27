@@ -4,6 +4,5 @@
 /.gitleaks.toml export-ignore
 /justfile export-ignore
 /tools/* export-ignore
-/tools/history-import -export-ignore
 /testdata/retrieval/pan-symptoms-v1 export-ignore
 /testdata/parity/receipts export-ignore
