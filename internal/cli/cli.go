@@ -29,7 +29,7 @@ const (
 )
 
 // binaryVersion is the human-readable pan binary version.
-const binaryVersion = "v0.16.0"
+const binaryVersion = "v0.17.0"
 
 const (
 	formatJSON     = "json"
