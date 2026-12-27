@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dotcommander/pan/internal/analyze"
 )
 
 // Bounds on the change-history window inspected.
@@ -29,11 +31,19 @@ const changeLogWalkBound = "--max-count=500"
 // splits records on the same separator.
 const changeLogFormat = "--pretty=format:%H\x1f%cI\x1f%s"
 
-// FileChurn records how often one path changed inside the window.
+// FileChurn records how often and how substantially one path changed inside
+// the window, plus author ownership concentration and aged comment markers.
 type FileChurn struct {
-	Path       string `json:"path"`
-	Commits    int    `json:"commits"`
-	FixTouches int    `json:"fix_touches"`
+	Path             string  `json:"path"`
+	Commits          int     `json:"commits"`
+	FixTouches       int     `json:"fix_touches"`
+	LinesChanged     int     `json:"lines_changed"`
+	AfterCreation    int     `json:"after_creation"`
+	ChurnProfile     string  `json:"churn_profile,omitempty"`
+	AuthorCount      int     `json:"author_count,omitempty"`
+	TopAuthorShare   float64 `json:"top_author_share,omitempty"`
+	StaleMarkers     int     `json:"stale_markers,omitempty"`
+	OldestMarkerDays int     `json:"oldest_marker_days,omitempty"`
 }
 
 // Commit summarizes one commit inside the window.
@@ -71,11 +81,25 @@ var (
 // are always capped at maxRecentCommits. Given the same repository state,
 // asOf, and days, the result is deterministic.
 func Changes(ctx context.Context, root string, days, top int, asOf time.Time) ChangesReport {
+	return buildChanges(ctx, root, days, top, asOf, func() map[string]staleMarkerStats {
+		return staleMarkersFromGitFiles(ctx, root, asOf)
+	})
+}
+
+// ChangesForSnapshot reuses the finalized snapshot's captured sources to scan
+// comment markers before blaming aged TODO/FIXME/HACK/XXX debt.
+func ChangesForSnapshot(ctx context.Context, root string, snap analyze.Snapshot, days, top int, asOf time.Time) ChangesReport {
+	return buildChanges(ctx, root, days, top, asOf, func() map[string]staleMarkerStats {
+		return staleMarkersFromSnapshot(ctx, root, snap, asOf)
+	})
+}
+
+func buildChanges(ctx context.Context, root string, days, top int, asOf time.Time, collectMarkers func() map[string]staleMarkerStats) ChangesReport {
 	if days <= 0 {
 		days = defaultChangeDays
 	}
 	cutoff := asOf.AddDate(0, 0, -days).UTC()
-	out, err := gitChangeLog(ctx, root)
+	out, err := gitChangeNumstatLog(ctx, root)
 	if err != nil {
 		return ChangesReport{
 			GitAvailable: false,
@@ -83,10 +107,12 @@ func Changes(ctx context.Context, root string, days, top int, asOf time.Time) Ch
 			Note:         fmt.Sprintf("git history unavailable (%s); change evidence not assessed", causeErrorText(err)),
 		}
 	}
-	commits := commitsWithinWindow(parseChangeLog(out), cutoff)
+	creation := gitCreationCommits(ctx, root)
+	commits := commitsWithinWindow(parseChangeNumstatLog(out), cutoff)
 
 	report := ChangesReport{GitAvailable: true, Days: days}
 	churn := map[string]*FileChurn{}
+	authorsByFile := map[string]map[string]int{}
 	for _, commit := range commits {
 		report.Commits++
 		fix := fixSubjectPattern.MatchString(commit.subject)
@@ -95,18 +121,44 @@ func Changes(ctx context.Context, root string, days, top int, asOf time.Time) Ch
 		}
 		report.Recent = appendBounded(report.Recent, Commit{Hash: commit.hash, Subject: commit.subject, Files: len(commit.files)}, maxRecentCommits)
 		for _, file := range commit.files {
-			entry, ok := churn[file]
+			entry, ok := churn[file.path]
 			if !ok {
-				entry = &FileChurn{Path: file}
-				churn[file] = entry
+				entry = &FileChurn{Path: file.path}
+				churn[file.path] = entry
 			}
 			entry.Commits++
 			if fix {
 				entry.FixTouches++
 			}
+			if !file.binary {
+				delta := file.added + file.deleted
+				entry.LinesChanged += delta
+				if commit.hash == "" || commit.hash != creation[file.path] {
+					entry.AfterCreation += delta
+				}
+			}
+			if authorsByFile[file.path] == nil {
+				authorsByFile[file.path] = map[string]int{}
+			}
+			authorsByFile[file.path][commit.author]++
 		}
 	}
 	report.FilesTouched = len(churn)
+	for path, entry := range churn {
+		entry.ChurnProfile = ClassifyChurnProfile(entry.LinesChanged, entry.AfterCreation, entry.Commits, entry.FixTouches)
+		entry.AuthorCount, entry.TopAuthorShare = authorOwnershipStats(authorsByFile[path])
+	}
+	if stale := collectMarkers(); len(stale) > 0 {
+		for path, info := range stale {
+			entry, ok := churn[path]
+			if !ok {
+				entry = &FileChurn{Path: path}
+				churn[path] = entry
+			}
+			entry.StaleMarkers = info.staleCount
+			entry.OldestMarkerDays = info.oldestDays
+		}
+	}
 	report.TopFiles = churnList(churn)
 	if top > 0 && len(report.TopFiles) > top {
 		report.TopFiles = report.TopFiles[:top]
@@ -114,21 +166,17 @@ func Changes(ctx context.Context, root string, days, top int, asOf time.Time) Ch
 	return report
 }
 
-// changeCommit is one parsed log record.
+// changeCommit is one parsed numstat log record.
 type changeCommit struct {
 	hash    string
 	when    time.Time
+	author  string
 	subject string
-	files   []string
+	files   []numstatFile
 }
 
-// gitChangeLog runs one bounded git log invocation with a fully literal
-// argument vector: the working directory carries the repository root and
-// the walk bound and pretty format are constants, so no dynamic value ever
-// reaches the subprocess. The pathspec confines history to root, and relative
-// output keeps every reported path in that same coordinate system, even when
-// root is a subdirectory of a larger worktree. The window is filtered in Go
-// from each commit's committer date.
+// gitChangeLog is retained for existing tests verifying the literal log bound
+// and format pairing.
 func gitChangeLog(ctx context.Context, root string) (string, error) {
 	return readGitBounded(
 		ctx, root, maxGitOutputBytes,
@@ -143,11 +191,7 @@ func gitChangeLog(ctx context.Context, root string) (string, error) {
 	)
 }
 
-// parseChangeLog splits the git log stream into commit records. Each commit
-// header is "<hash>\x1f<committer date>\x1f<subject>"; file paths follow on
-// their own lines until the next header or blank separator line. A line
-// only counts as a header when it starts with a full commit hash, so
-// subjects and paths never collide with the grammar.
+// parseChangeLog splits the name-only git log stream into commit records.
 func parseChangeLog(out string) []changeCommit {
 	var commits []changeCommit
 	current := -1
@@ -164,7 +208,7 @@ func parseChangeLog(out string) []changeCommit {
 			continue
 		}
 		if current >= 0 {
-			commits[current].files = append(commits[current].files, line)
+			commits[current].files = append(commits[current].files, numstatFile{path: line})
 		}
 	}
 	return commits
@@ -207,8 +251,14 @@ func churnList(churn map[string]*FileChurn) []FileChurn {
 		if a.Commits != b.Commits {
 			return b.Commits - a.Commits
 		}
+		if a.AfterCreation != b.AfterCreation {
+			return b.AfterCreation - a.AfterCreation
+		}
 		if a.FixTouches != b.FixTouches {
 			return b.FixTouches - a.FixTouches
+		}
+		if a.StaleMarkers != b.StaleMarkers {
+			return b.StaleMarkers - a.StaleMarkers
 		}
 		return strings.Compare(a.Path, b.Path)
 	})

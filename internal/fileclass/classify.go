@@ -45,7 +45,7 @@ func Classify(filePath, language string, generated bool) Class {
 		return Vendor
 	}
 	base := segments[len(segments)-1]
-	if strings.HasSuffix(base, "_test.go") || hasSegment(segments, "test") || hasSegment(segments, "tests") {
+	if isTestFilename(base) || hasSegment(segments, "test") || hasSegment(segments, "tests") {
 		return Test
 	}
 	if hasSegment(segments, "testdata") || hasSegment(segments, "fixtures") || hasSegment(segments, "fixture") {
@@ -71,6 +71,48 @@ func hasSegment(segments []string, want string) bool {
 		if segment == want {
 			return true
 		}
+	}
+	return false
+}
+
+func isTestFilename(base string) bool {
+	if strings.HasSuffix(base, "_test.go") || strings.HasSuffix(base, "_test.py") || strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py") {
+		return true
+	}
+	for _, suffix := range []string{".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx"} {
+		if strings.HasSuffix(base, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsArtifact reports whether filePath names an infrastructure, workflow,
+// container, migration, OpenAPI contract, or dependency manifest surface
+// inspected by multi-surface risk detectors.
+func IsArtifact(filePath string) bool {
+	portable := strings.ReplaceAll(filePath, `\`, "/")
+	clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(portable)), "./")
+	lower := strings.ToLower(clean)
+	base := lower
+	if i := strings.LastIndexByte(lower, '/'); i >= 0 {
+		base = lower[i+1:]
+	}
+	if strings.HasPrefix(lower, ".github/workflows/") && (strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".yaml")) {
+		return true
+	}
+	if base == "dockerfile" || base == "containerfile" || strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile") {
+		return true
+	}
+	switch base {
+	case "go.mod", "package.json", "composer.json", "pyproject.toml", "requirements.txt", "requirements.in":
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(base)) {
+	case ".tf", ".tfvars", ".sql", ".yaml", ".yml":
+		return true
+	case ".json":
+		return strings.Contains(base, "openapi") || strings.Contains(base, "swagger")
 	}
 	return false
 }

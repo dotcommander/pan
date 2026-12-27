@@ -16,6 +16,8 @@ func TestClassify(t *testing.T) {
 		{"vendor", "vendor/example.go", "go", false, Vendor},
 		{"node modules", "node_modules/pkg/index.js", "javascript", false, Vendor},
 		{"go test", "internal/app/app_test.go", "go", false, Test},
+		{"ts test", "web/app.test.ts", "typescript", false, Test},
+		{"py test", "scripts/test_sync.py", "python", false, Test},
 		{"test directory", "tests/case.go", "go", false, Test},
 		{"root fixture", "testdata/parity/main.go", "go", false, Fixture},
 		{"nested fixture windows", `internal\app\testdata\case.json`, "json", false, Fixture},

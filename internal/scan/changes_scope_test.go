@@ -60,22 +60,22 @@ func TestChangesStayWithinSelectedRoot(t *testing.T) {
 		churn   []FileChurn
 	}{
 		{name: "repository root", commits: 4, fixes: 1, files: 4, churn: []FileChurn{
-			{Path: "base.go", Commits: 3, FixTouches: 1},
-			{Path: "selected/inside.go", Commits: 2, FixTouches: 1},
-			{Path: "selected/removed.go", Commits: 2, FixTouches: 1},
-			{Path: "selected/deep/inner.go", Commits: 1},
+			{Path: "base.go", Commits: 3, FixTouches: 1, LinesChanged: 12, AfterCreation: 7, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
+			{Path: "selected/inside.go", Commits: 2, FixTouches: 1, LinesChanged: 4, AfterCreation: 2, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
+			{Path: "selected/removed.go", Commits: 2, FixTouches: 1, LinesChanged: 4, AfterCreation: 2, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
+			{Path: "selected/deep/inner.go", Commits: 1, LinesChanged: 2, AfterCreation: 0, ChurnProfile: ChurnProfileStable, AuthorCount: 1, TopAuthorShare: 1},
 		}},
 		{name: "selected subtree", dir: "selected", commits: 2, fixes: 1, files: 3, churn: []FileChurn{
-			{Path: "inside.go", Commits: 2, FixTouches: 1},
-			{Path: "removed.go", Commits: 2, FixTouches: 1},
-			{Path: "deep/inner.go", Commits: 1},
+			{Path: "inside.go", Commits: 2, FixTouches: 1, LinesChanged: 4, AfterCreation: 2, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
+			{Path: "removed.go", Commits: 2, FixTouches: 1, LinesChanged: 4, AfterCreation: 2, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
+			{Path: "deep/inner.go", Commits: 1, LinesChanged: 2, AfterCreation: 0, ChurnProfile: ChurnProfileStable, AuthorCount: 1, TopAuthorShare: 1},
 		}},
 		{name: "deeper subtree", dir: "selected/deep", commits: 1, files: 1, churn: []FileChurn{
-			{Path: "inner.go", Commits: 1},
+			{Path: "inner.go", Commits: 1, LinesChanged: 2, AfterCreation: 0, ChurnProfile: ChurnProfileStable, AuthorCount: 1, TopAuthorShare: 1},
 		}},
 		{name: "empty subtree", dir: "empty", churn: []FileChurn{}},
 		{name: "top cap preserves scope counts", dir: "selected", top: 1, commits: 2, fixes: 1, files: 3, churn: []FileChurn{
-			{Path: "inside.go", Commits: 2, FixTouches: 1},
+			{Path: "inside.go", Commits: 2, FixTouches: 1, LinesChanged: 4, AfterCreation: 2, ChurnProfile: ChurnProfileEvolving, AuthorCount: 1, TopAuthorShare: 1},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

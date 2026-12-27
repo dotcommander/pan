@@ -52,8 +52,7 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 			return ReviewSourceReports{}, err
 		}
 	}
-	structure := structuralSignals(snap)
-	riskRules := riskTable{module: structure.module, terms: riskPathTermTable(), patterns: riskPatternTable(), importedBy: structure.importedBy, dependsOn: structure.dependsOn, symbols: structure.symbols, signatures: structure.signatures}
+	riskRules := newRiskTable(snap)
 	surfacePatterns, effectPatterns := surfaceTable(), effectTable()
 	result := ReviewSourceReports{Surface: SurfaceReport{Counts: map[string]int{}}}
 	laneFiles := map[string][]string{}
@@ -63,47 +62,58 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 	for _, file := range snap.Files {
 		class := fileclass.Classify(file.Path, file.Language, file.Generated)
 		riskEligible := class == fileclass.Production
+		artifactEligible := class == fileclass.Unknown && fileclass.IsArtifact(file.Path)
+		testRiskEligible := class == fileclass.Test
 		otherEligible := file.Language != analyze.LanguageUnknown && !isTestPath(file.Path)
 		effectEligible := otherEligible && (opts.Language == "" || opts.Language == file.Language)
-		if !riskEligible {
+		if !riskEligible && !artifactEligible {
 			excluded[string(class)]++
 		} else {
 			considered++
 			inspected++
 		}
-		if !riskEligible && !otherEligible {
+		if !riskEligible && !artifactEligible && !testRiskEligible && !otherEligible {
 			continue
 		}
 		lines, truncated, err := readSourceLines(ctx, snap, file.Path)
 		if err != nil {
 			switch {
-			case riskEligible:
+			case riskEligible || artifactEligible || testRiskEligible:
 				return ReviewSourceReports{}, fmt.Errorf("scan risk source %s: %w", file.Path, err)
 			case otherEligible:
 				return ReviewSourceReports{}, fmt.Errorf("scan surface source %s: %w", file.Path, err)
 			}
 		}
 		source := &sourceLineView{lines: lines, truncated: truncated}
-		if riskEligible {
+		if riskEligible || artifactEligible || testRiskEligible {
 			risk, err := riskForFileWithLines(ctx, snap, file, riskRules, source)
 			if err != nil {
 				return ReviewSourceReports{}, err
 			}
-			if slices.Contains(risk.Reasons, "scan:content_truncated") {
-				contentTruncated++
-			}
-			if risk.Score != 0 {
-				baseScored++
-			}
-			if opts.Patterns != nil {
-				if err := addCustomRiskWithLines(ctx, snap, file.Path, customRiskRules{customTerms, custom}, &risk, source); err != nil {
-					return ReviewSourceReports{}, err
+			if testRiskEligible {
+				if risk.Score > 0 {
+					result.Risks.Files = append(result.Risks.Files, risk)
+					for _, lane := range risk.Lanes {
+						laneFiles[lane] = append(laneFiles[lane], file.Path)
+					}
 				}
-			}
-			if risk.Score != 0 || opts.Patterns != nil {
-				result.Risks.Files = append(result.Risks.Files, risk)
-				for _, lane := range risk.Lanes {
-					laneFiles[lane] = append(laneFiles[lane], file.Path)
+			} else {
+				if slices.Contains(risk.Reasons, "scan:content_truncated") {
+					contentTruncated++
+				}
+				if risk.Score != 0 {
+					baseScored++
+				}
+				if riskEligible && opts.Patterns != nil {
+					if err := addCustomRiskWithLines(ctx, snap, file.Path, customRiskRules{customTerms, custom}, &risk, source); err != nil {
+						return ReviewSourceReports{}, err
+					}
+				}
+				if risk.Score != 0 || (riskEligible && opts.Patterns != nil) {
+					result.Risks.Files = append(result.Risks.Files, risk)
+					for _, lane := range risk.Lanes {
+						laneFiles[lane] = append(laneFiles[lane], file.Path)
+					}
 				}
 			}
 		}

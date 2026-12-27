@@ -101,6 +101,10 @@ func (o RiskOptions) admits(class fileclass.Class) bool {
 	return false
 }
 
+func (o RiskOptions) admitsFile(path string, class fileclass.Class) bool {
+	return o.admits(class) || (class == fileclass.Unknown && fileclass.IsArtifact(path))
+}
+
 // riskPathTerm is one path-shape signal (Pan-style term scoring).
 type riskPathTerm struct {
 	Term    string
@@ -137,13 +141,16 @@ type riskPattern struct {
 // derived from the snapshot. Building it per run keeps the package free of
 // mutable global tables.
 type riskTable struct {
-	module     string
-	terms      []riskPathTerm
-	patterns   []riskPattern
-	importedBy map[string]int
-	dependsOn  map[string]int
-	symbols    map[string]int
-	signatures map[string]int
+	module        string
+	terms         []riskPathTerm
+	patterns      []riskPattern
+	importedBy    map[string]int
+	dependsOn     map[string]int
+	symbols       map[string]int
+	signatures    map[string]int
+	documentedEnv map[string]bool
+	files         map[string]bool
+	goTestDirs    map[string]bool
 }
 
 // riskPathTermTable returns the path-shape scoring terms.

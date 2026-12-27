@@ -18,19 +18,27 @@ func Risk(ctx context.Context, snap analyze.Snapshot, top int) (RiskReport, erro
 	return RiskWithOptions(ctx, snap, top, defaultRiskOptions())
 }
 
-// RiskWithOptions ranks admitted files using deterministic path, structural,
-// and language-aware content signals.
-func RiskWithOptions(ctx context.Context, snap analyze.Snapshot, top int, options RiskOptions) (RiskReport, error) {
+func newRiskTable(snap analyze.Snapshot) riskTable {
 	structure := structuralSignals(snap)
-	table := riskTable{
-		module:     structure.module,
-		terms:      riskPathTermTable(),
-		patterns:   riskPatternTable(),
-		importedBy: structure.importedBy,
-		dependsOn:  structure.dependsOn,
-		symbols:    structure.symbols,
-		signatures: structure.signatures,
+	files, goTestDirs := snapshotFileSet(snap)
+	return riskTable{
+		module:        structure.module,
+		terms:         riskPathTermTable(),
+		patterns:      riskPatternTable(),
+		importedBy:    structure.importedBy,
+		dependsOn:     structure.dependsOn,
+		symbols:       structure.symbols,
+		signatures:    structure.signatures,
+		documentedEnv: collectDocumentedEnvVars(snap),
+		files:         files,
+		goTestDirs:    goTestDirs,
 	}
+}
+
+// RiskWithOptions ranks admitted files using deterministic path, structural,
+// artifact, test-quality, and language-aware content signals.
+func RiskWithOptions(ctx context.Context, snap analyze.Snapshot, top int, options RiskOptions) (RiskReport, error) {
+	table := newRiskTable(snap)
 	var files []FileRisk
 	laneFiles := map[string][]string{}
 	considered := 0
@@ -38,7 +46,7 @@ func RiskWithOptions(ctx context.Context, snap analyze.Snapshot, top int, option
 	inspected, contentTruncated := 0, 0
 	for _, file := range snap.Files {
 		class := fileclass.Classify(file.Path, file.Language, file.Generated)
-		if !options.admits(class) {
+		if !options.admitsFile(file.Path, class) {
 			excluded[string(class)]++
 			continue
 		}
@@ -115,25 +123,53 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 			}
 		}
 	}
-	addEntrypointRisk(file.Path, lower, add)
-	addPathTermRisk(lower, table.terms, add)
-	if file.Language == analyze.LanguageGo && risk.FileClass == string(fileclass.Production) {
-		addStructuralRisk(file.Path, table, &risk, add)
-	}
-	patterns := table.patterns
-	if file.Language != analyze.LanguageGo {
-		patterns = genericRiskPatterns(table.patterns)
-	}
+	class := fileclass.Classify(file.Path, file.Language, file.Generated)
+	var lines []sourceLine
 	var truncated bool
 	var err error
 	if source == nil {
-		truncated, err = addContentRisk(ctx, snap, file.Path, patterns, riskContentRecorder(&risk, add))
+		lines, truncated, err = readSourceLines(ctx, snap, file.Path)
+		if err != nil {
+			return FileRisk{}, fmt.Errorf("scan risk source %s: %w", file.Path, err)
+		}
 	} else {
-		truncated = source.truncated
-		addContentRiskLines(source.lines, patterns, riskContentRecorder(&risk, add))
+		lines, truncated = source.lines, source.truncated
 	}
-	if err != nil {
-		return FileRisk{}, err
+
+	switch {
+	case class == fileclass.Test:
+		stripped := stripDetectorLiterals(lines)
+		addTestQualityRisk(lines, &risk, add)
+		addWebSecurityRisk(linesText(stripped), &risk, add)
+	case class == fileclass.Unknown && fileclass.IsArtifact(file.Path):
+		stripped := stripDetectorLiterals(lines)
+		addArtifactFileRisk(file.Path, stripped, &risk, add)
+	default:
+		addEntrypointRisk(file.Path, lower, add)
+		addPathTermRisk(lower, table.terms, add)
+		if file.Language == analyze.LanguageGo && class == fileclass.Production {
+			addStructuralRisk(file.Path, table, &risk, add)
+		}
+		patterns := table.patterns
+		if file.Language != analyze.LanguageGo {
+			patterns = genericRiskPatterns(table.patterns)
+		}
+		docOnly := documentationOnlySource(lines)
+		if docOnly {
+			risk.Reasons = append(risk.Reasons, "doc_only:content_patterns_skipped")
+		} else {
+			stripped := stripDetectorLiterals(lines)
+			addContentRiskLines(stripped, patterns, riskContentRecorder(&risk, add))
+			if fileclass.IsArtifact(file.Path) {
+				addArtifactFileRisk(file.Path, stripped, &risk, add)
+			}
+			strippedText := linesText(stripped)
+			addWebSecurityRisk(strippedText, &risk, add)
+			if class == fileclass.Production {
+				addEnvContractRisk(strippedText, table.documentedEnv, &risk, add)
+			}
+			addProductionTestGap(file.Path, lines, class, docOnly, table, &risk, add)
+		}
 	}
 	if truncated {
 		risk.Reasons = append(risk.Reasons, "scan:content_truncated")
@@ -141,6 +177,30 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 	risk.Reasons = capReasons(risk.Reasons)
 	risk.ReviewPriority = risk.Score
 	return risk, nil
+}
+
+// FirstRiskEvidenceLine returns the earliest 1-based source line flagged by
+// deterministic risk detectors for targetPath in snap, or 0 when none apply.
+func FirstRiskEvidenceLine(ctx context.Context, snap analyze.Snapshot, targetPath string) int {
+	for _, file := range snap.Files {
+		if file.Path != targetPath {
+			continue
+		}
+		risk, err := riskForFile(ctx, snap, file, newRiskTable(snap))
+		if err != nil {
+			return 0
+		}
+		earliest := 0
+		for _, comp := range risk.ScoreComponents {
+			for _, line := range comp.Locations {
+				if line > 0 && (earliest == 0 || line < earliest) {
+					earliest = line
+				}
+			}
+		}
+		return earliest
+	}
+	return 0
 }
 
 // addStructuralRisk scores fan-in, fan-out, and symbol-density thresholds,

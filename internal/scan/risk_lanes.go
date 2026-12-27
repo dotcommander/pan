@@ -33,6 +33,8 @@ func riskLaneReason(name string) string {
 		return "high fan-out files need package-boundary checks"
 	case laneDataIntegrity:
 		return "database, filesystem, or persistence boundaries need correctness checks"
+	case laneDependencyPolicy:
+		return "dependency manifests and replacement policies need review"
 	case laneErrorHandling:
 		return "subprocess or failure boundaries need actionable errors and cleanup checks"
 	case "large-functions":
@@ -43,6 +45,8 @@ func riskLaneReason(name string) string {
 		return "unbounded reads need resource-bound checks"
 	case laneSecurity:
 		return "security-sensitive boundaries need explicit review before promotion"
+	case laneTestRisk:
+		return "test gaps, flaky waits, and weak oracles need coverage checks"
 	default:
 		return "deterministic risk signal"
 	}
