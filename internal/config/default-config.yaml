@@ -117,3 +117,20 @@ command_help:
 
 review_model_prompt: |-
   Evaluate the immutable candidate evidence. Return only a JSON array with one verdict for each request-local candidate index. Each object must have index (integer), score (integer from 1 to 5), summary (string), and reasons (array of strings). Do not change candidate evidence or deterministic scores. Candidates:
+
+review_jev:
+  model: ""
+  base_url: ""
+  api_key_env: "PAN_API_KEY"
+  timeout: 30s
+  policy_id: "pan.evidence-worthiness"
+  policy_version: "1"
+  dimension_id: "evidence_worthiness"
+  task: "Score one file as a premium-model target."
+  instruction: "Prefer files with impact times opportunity: central code, security/config/persistence boundaries, churn-like clues, complexity, TODO/FIXME, risky APIs, weak tests, or architectural leverage."
+  levels:
+    - "low signal"
+    - "minor"
+    - "plausible"
+    - "strong"
+    - "urgent/high leverage"

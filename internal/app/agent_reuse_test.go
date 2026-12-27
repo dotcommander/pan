@@ -49,7 +49,7 @@ func TestAgentSessionUsesSnapshotCaptureForLiveAndCachedSource(t *testing.T) {
 			}
 			row := review.ReadItem{Path: "fixture.go"}
 			packet, err := state.AgentContext(context.Background(), review.Document{ReportID: "report"}, []review.ReadItem{row, {Path: ".env"}}, 4096)
-			if err != nil || len(packet.Targets) != 1 || packet.Targets[0].Content != string(original) || len(packet.Omissions) != 1 {
+			if err != nil || len(packet.Targets) != 2 || len(packet.Targets[0].Components) == 0 || packet.Targets[0].Components[0].Text != string(original) || packet.Targets[1].Resolution != "redacted" || packet.Targets[1].Components[0].Text != agent.RedactedSecretMarker {
 				t.Fatalf("context=%+v err=%v", packet, err)
 			}
 			if _, retained := state.sources[".env"]; retained {

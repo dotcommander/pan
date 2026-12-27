@@ -200,6 +200,12 @@ func validateReadItem(item ReadItem, index int, seen map[string]bool) error {
 	if !ValidLane(item.Lane) {
 		return fmt.Errorf("row %d has non-canonical lane %q", index+1, item.Lane)
 	}
+	if item.Actionability != "" && !ValidActionability(item.Actionability) {
+		return fmt.Errorf("row %d has non-canonical actionability %q", index+1, item.Actionability)
+	}
+	if item.Confidence != "" && !ValidConfidence(item.Confidence) {
+		return fmt.Errorf("row %d has non-canonical confidence %q", index+1, item.Confidence)
+	}
 	return nil
 }
 

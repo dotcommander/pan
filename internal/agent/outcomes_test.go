@@ -40,3 +40,41 @@ func TestAppendOutcomeWritesJSONLWithPrivatePermissions(t *testing.T) {
 		t.Fatalf("outcome permissions = %o, want no group or other bits", info.Mode().Perm())
 	}
 }
+
+func TestOpenOutcomeLedgerRejectsSymlinkAndInsecurePermissions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	realFile := filepath.Join(dir, "real.jsonl")
+	if err := os.WriteFile(realFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "link.jsonl")
+	if err := os.Symlink(realFile, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenOutcomeLedger(linkPath); err == nil {
+		t.Fatal("expected symlink outcome ledger to be rejected")
+	}
+	worldReadable := filepath.Join(dir, "world.jsonl")
+	if err := os.WriteFile(worldReadable, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenOutcomeLedger(worldReadable); err == nil {
+		t.Fatal("expected group/other readable ledger to be rejected")
+	}
+	// Replace bound ledger after initialization -> append must fail.
+	boundPath := filepath.Join(dir, "bound.jsonl")
+	writer, err := OpenOutcomeLedger(boundPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(boundPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(boundPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer(context.Background(), eval.OutcomeRecord{Schema: eval.OutcomeSchema, ReportID: "r", EvidenceID: "e", Verdict: eval.VerdictConfirmed}); err == nil {
+		t.Fatal("expected replaced outcome ledger to fail TOCTOU check")
+	}
+}

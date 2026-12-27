@@ -220,7 +220,7 @@ func (s Service) Changes(ctx context.Context, root string, days, top int) (analy
 	if err != nil {
 		return analyze.Snapshot{}, scan.ChangesReport{}, err
 	}
-	return snap, scan.Changes(ctx, snap.Root, days, top, time.Time{}), nil
+	return snap, scan.ChangesForSnapshot(ctx, snap.Root, snap, days, top, time.Time{}), nil
 }
 
 // StructuralDiff builds the symbol-level change overlay over one git
@@ -260,6 +260,8 @@ func (s Service) ReviewReportWithOptions(ctx context.Context, root string, optio
 		return analyze.Snapshot{}, review.Report{}, err
 	}
 	inputs.options.Model.Prompt = s.deps.Config.ReviewModelPrompt
+	inputs.options.Model.JevConfig = s.deps.Config.ReviewJev
+	inputs.options.Model.Top = inputs.options.Review.Top
 	report, err = inputs.options.Model.Score(ctx, report)
 	if err != nil {
 		return analyze.Snapshot{}, review.Report{}, err
@@ -295,7 +297,7 @@ func normalizeReviewOptions(options ReviewOptions) ReviewOptions {
 
 func reviewModelConfigured(options review.ModelOptions) bool {
 	return options.Model != "" || options.BaseURL != "" || options.APIKeyEnv != "" ||
-		options.Local || options.NoCache || options.CacheDir != "" || options.ContentHashes != nil
+		options.Local || options.Jev || options.NoCache || options.CacheDir != "" || options.ContentHashes != nil
 }
 
 type reviewReportInputs struct {
@@ -330,12 +332,12 @@ func (s Service) collectReviewReport(ctx context.Context, root string, options R
 		return reviewReportInputs{}, err
 	}
 	hygiene := scan.Hygiene(ctx, snap.Root, snap)
-	changes := scan.Changes(ctx, snap.Root, options.Days, 0, time.Time{})
+	changes := scan.ChangesForSnapshot(ctx, snap.Root, snap, options.Days, 0, time.Time{})
 	paths, err := review.ReportPaths(snap)
 	if err != nil {
 		return reviewReportInputs{}, err
 	}
-	report := review.Compose(review.Packets{Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: paths}, 0)
+	report := review.Compose(review.Packets{Root: snap.Root, Overview: scan.Overview(snap), Risks: sources.Risks, Surface: sources.Surface, Effects: sources.Effects, Hygiene: hygiene, Changes: changes, Paths: paths}, 0)
 	return reviewReportInputs{snapshot: snap, report: report, options: options}, nil
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -61,6 +60,10 @@ func (a *AgentServeState) captureSources(ctx context.Context, snap analyze.Snaps
 	if !agentSameStamps(snap.CapturedStamps, verifiedStamps) {
 		return errors.New("source changed during session capture")
 	}
+	if err := snap.EnsureGoSyntax(ctx); err != nil {
+		return err
+	}
+	a.snap = snap
 	a.sources, a.redacted, a.hashes, a.stamps, a.fingerprint = sources, redacted, hashes, verifiedStamps, agentSourcesFingerprint(sources)
 	return nil
 }
@@ -107,7 +110,8 @@ func agentSourcesFingerprint(sources map[string]agentSource) string {
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
-// AgentContext builds a bounded packet from captured, non-secret source evidence.
+// AgentContext builds a bounded, AST-sliced, neighbor-aware packet carrying
+// deterministic actionability and proof obligations for each selected target.
 // Published maps and their values are immutable once published under a.mu.
 func (a *AgentServeState) AgentContext(ctx context.Context, doc review.Document, rows []review.ReadItem, budget int) (agent.ContextPacket, error) {
 	if doc.ReportID == "" || budget < 1 {
@@ -117,41 +121,61 @@ func (a *AgentServeState) AgentContext(ctx context.Context, doc review.Document,
 		return agent.ContextPacket{}, agent.ErrContextBudgetTooLarge
 	}
 	a.mu.Lock()
-	sources, redacted, fingerprint := a.sources, a.redacted, a.fingerprint
+	snap, sources, redacted, hashes, fingerprint := a.snap, a.sources, a.redacted, a.hashes, a.fingerprint
 	a.mu.Unlock()
 
-	packet := agent.ContextPacket{Schema: agent.ContextSchema, ReportID: doc.ReportID, BudgetBytes: budget, Fingerprint: fingerprint, Targets: []agent.ContextTarget{}, Omissions: []string{}}
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return agent.ContextPacket{}, err
 		}
-		source, ok := sources[row.Path]
-		if !ok {
-			if redacted[row.Path] {
-				packet.Omissions = append(packet.Omissions, row.Path+": redacted secret source")
-				continue
-			}
+		if _, ok := sources[row.Path]; !ok && !redacted[row.Path] {
 			return agent.ContextPacket{}, agent.ErrStaleEvidence
 		}
-		candidate := agent.ContextTarget{EvidenceID: row.EvidenceID, Path: row.Path, Fingerprint: source.Fingerprint, Content: source.Content, Why: row.Why}
-		packet.Targets = append(packet.Targets, candidate)
-		encoded, err := json.Marshal(packet)
-		if err != nil || len(encoded) > budget {
-			packet.Targets = packet.Targets[:len(packet.Targets)-1]
-			packet.Omissions = append(packet.Omissions, row.Path+": omitted by context budget")
+	}
+
+	plans, resolutions := planContextComponents(ctx, snap, rows, sources, redacted)
+	packet := agent.ContextPacket{
+		Schema:      agent.ContextSchema,
+		ReportID:    doc.ReportID,
+		BudgetBytes: budget,
+		Fingerprint: fingerprint,
+		Targets:     make([]agent.ContextTarget, len(rows)),
+		Omissions:   []string{},
+	}
+	for i, row := range rows {
+		projected := row
+		projected.ModelVerdict = nil
+		actionability := review.ClassifyActionability(projected)
+		obligation, err := review.BuildProofObligation(row)
+		if err != nil {
+			return agent.ContextPacket{}, err
+		}
+		packet.Targets[i] = agent.ContextTarget{
+			EvidenceID:      row.EvidenceID,
+			Path:            row.Path,
+			Fingerprint:     hashes[row.Path],
+			Actionability:   actionability,
+			Caveat:          review.ClassifyCaveat(projected),
+			ProofObligation: obligation,
+			Resolution:      resolutions[i],
+			Components:      []agent.ContextComponent{},
+			Why:             row.Why,
 		}
 	}
-	for range 8 {
-		encoded, err := json.Marshal(packet)
-		if err != nil || len(encoded) > budget {
-			return agent.ContextPacket{}, agent.ErrContextBudgetTooSmall
-		}
-		if packet.UsedBytes == len(encoded) {
-			return packet, nil
-		}
-		packet.UsedBytes = len(encoded)
+	if _, ok := contextPacketFits(packet); !ok {
+		return agent.ContextPacket{}, agent.ErrContextBudgetTooSmall
 	}
-	return agent.ContextPacket{}, errors.New("context packet size did not converge")
+	for _, plan := range plans {
+		if err := ctx.Err(); err != nil {
+			return agent.ContextPacket{}, err
+		}
+		packet = fitContextComponent(packet, plan)
+	}
+	converged, err := convergeContextPacketSize(packet)
+	if err != nil || converged.UsedBytes > budget {
+		return agent.ContextPacket{}, agent.ErrContextBudgetTooSmall
+	}
+	return converged, nil
 }
 
 // AgentVerify rejects evidence whose captured source has changed.

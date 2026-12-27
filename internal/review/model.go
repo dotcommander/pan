@@ -20,18 +20,20 @@ const (
 	localModel       = "Qwen3.6-35B-A3B-oQ4-fp16-mtp"
 	localBaseURL     = "http://127.0.0.1:8000/v1"
 	localProfileEnv  = "PAN_API_KEY"
-	modelBatchSize   = 8
 	modelCacheLimit  = 5000
 	modelResponseCap = 1 << 20
 )
 
-// ModelOptions selects optional OpenAI-compatible report scoring. An empty
-// Model keeps the report fully deterministic and offline.
+// ModelOptions selects optional OpenAI-compatible or Jev typed-verdict report
+// scoring. Empty Model and Jev=false keeps the report deterministic and offline.
 type ModelOptions struct {
 	Model         string
 	BaseURL       string
 	APIKeyEnv     string
 	Local         bool
+	Jev           bool
+	JevConfig     config.JevRules
+	Top           int
 	NoCache       bool
 	CacheDir      string
 	ContentHashes map[string]string
@@ -52,9 +54,12 @@ type cachedModelScore struct {
 	CachedAt int64 `json:"cached_at,omitempty"`
 }
 
-// Resolve applies the documented loopback profile without reading or writing
-// user configuration. An explicit base URL must always accompany model use.
+// Resolve validates scoring options, rejects conflicting modes, and resolves
+// defaults and cache location without writing user configuration.
 func (o ModelOptions) Resolve() (ModelOptions, error) {
+	if o.Local && o.Jev {
+		return ModelOptions{}, errors.New("--local and --jev are mutually exclusive")
+	}
 	if o.Local {
 		if o.Model == "" {
 			o.Model = localModel
@@ -65,6 +70,25 @@ func (o ModelOptions) Resolve() (ModelOptions, error) {
 		if o.APIKeyEnv == "" {
 			o.APIKeyEnv = localProfileEnv
 		}
+	}
+	if o.Jev {
+		o.JevConfig = o.JevConfig.Normalized()
+		if o.Model == "" {
+			o.Model = o.JevConfig.Model
+		}
+		if o.BaseURL == "" {
+			o.BaseURL = o.JevConfig.BaseURL
+		}
+		if o.APIKeyEnv == "" {
+			o.APIKeyEnv = o.JevConfig.APIKeyEnv
+		}
+		if o.BaseURL == "" {
+			return ModelOptions{}, errors.New("jev scoring requires --base-url")
+		}
+		if o.Model == "" {
+			return ModelOptions{}, errors.New("jev scoring requires --model")
+		}
+		return resolveModelCacheDir(o)
 	}
 	if o.Prompt == "" {
 		o.Prompt = config.Default().ReviewModelPrompt
@@ -78,12 +102,13 @@ func (o ModelOptions) Resolve() (ModelOptions, error) {
 	return resolveModelCacheDir(o)
 }
 
-// Score annotates only the deterministically retained kept queue. Failures
-// preserve deterministic evidence and record a separate verdict; a
-// cancelled caller context is returned unchanged.
+// Score annotates only the deterministically retained kept queue (bounded by
+// modelScoreLimit) using a 4-worker batch pool. Cache reads and writes stay
+// single-threaded around the pool, and summaries/reasons are secret-scrubbed
+// before caching or rendering.
 func (o ModelOptions) Score(ctx context.Context, report Report) (Report, error) {
 	o, err := o.Resolve()
-	if err != nil || o.Model == "" || len(report.ReadQueue) == 0 {
+	if err != nil || (!o.Jev && o.Model == "") || len(report.ReadQueue) == 0 {
 		return report, err
 	}
 	report.ReadQueue = append([]ReadItem(nil), report.ReadQueue...)
@@ -96,28 +121,64 @@ func (o ModelOptions) Score(ctx context.Context, report Report) (Report, error) 
 			kept = append(kept, row)
 		}
 	}
+	stats := &modelScoringStats{configured: true}
+	report.scoringStats = stats
 	if len(kept) == 0 {
 		return report, nil
 	}
+	limit := modelScoreLimit(o.Top, len(kept))
+	candidates := kept[:limit]
+
 	cache := modelScoreCache{entries: map[string]cachedModelScore{}}
 	if !o.NoCache {
 		loadDiskCache(o, &cache)
 	}
-	client, err := provider.New(provider.Config{
-		BaseURL: o.BaseURL, APIKey: os.Getenv(o.APIKeyEnv), Model: o.Model,
-		Timeout: 90 * time.Second, MaxResponseBytes: modelResponseCap,
-	})
-	if err != nil {
-		return Report{}, fmt.Errorf("create model scorer: %w", err)
+	var misses []missCandidate
+	for i := range candidates {
+		if cached, ok := loadModelScore(o, &cache, candidates[i]); ok {
+			stats.cacheHits++
+			applyModelScore(&candidates[i], cached)
+			continue
+		}
+		stats.cacheMisses++
+		misses = append(misses, missCandidate{
+			keptIdx: i,
+			key:     cacheKey(o, candidates[i]),
+			row:     candidates[i],
+		})
 	}
-	for start := 0; start < len(kept); start += modelBatchSize {
-		end := min(start+modelBatchSize, len(kept))
-		if err := o.scoreBatch(ctx, client, kept[start:end], &cache); err != nil {
+	if len(misses) > 0 {
+		scoreFn, err := o.batchScorer()
+		if err != nil {
 			return Report{}, err
 		}
+		outcomes, err := runScoreBatches(ctx, misses, modelBatchSize, modelScoreConcurrency, scoreFn)
+		if err != nil {
+			return Report{}, err
+		}
+		for i, miss := range misses {
+			outcome := outcomes[i]
+			switch outcome.status {
+			case "success":
+				cached := cachedModelScore{
+					Score:   outcome.score,
+					Summary: ScrubSecrets(strings.TrimSpace(outcome.summary)),
+					Reasons: scrubSlice(cleanModelReasons(outcome.reasons)),
+				}
+				applyModelScore(&candidates[miss.keptIdx], cached)
+				if o.ContentHashes == nil || o.ContentHashes[miss.row.Path] != "" {
+					storeModelScore(o, &cache, miss.key, cached)
+				}
+			case "inconclusive":
+				markModelInconclusive(&candidates[miss.keptIdx], outcome.detail)
+			default:
+				candidates[miss.keptIdx].ModelVerdict = &ModelVerdict{Status: "error", Detail: sanitizeModelDetail(outcome.detail)}
+			}
+		}
 	}
-	byPath := make(map[string]*ModelVerdict, len(kept))
-	for _, row := range kept {
+
+	byPath := make(map[string]*ModelVerdict, len(candidates))
+	for _, row := range candidates {
 		byPath[row.Path] = row.ModelVerdict
 	}
 	for i := range report.ReadQueue {
@@ -126,6 +187,7 @@ func (o ModelOptions) Score(ctx context.Context, report Report) (Report, error) 
 		}
 	}
 	reorder(&report)
+	annotateReadItems(report.ReadQueue, "")
 	if !o.NoCache {
 		if err := persistDiskCache(o, &cache); err != nil {
 			fmt.Fprintf(os.Stderr, "pan: model cache persist failed: %v\n", err)
@@ -134,45 +196,53 @@ func (o ModelOptions) Score(ctx context.Context, report Report) (Report, error) 
 	return report, nil
 }
 
-func (o ModelOptions) scoreBatch(ctx context.Context, client *provider.Client, rows []ReadItem, cache *modelScoreCache) error {
-	missing := make([]int, 0, len(rows))
-	for i := range rows {
-		if cached, ok := loadModelScore(o, cache, rows[i]); ok {
-			applyModelScore(&rows[i], cached)
-			continue
+func (o ModelOptions) batchScorer() (func(context.Context, []ReadItem) ([]batchVerdict, error), error) {
+	if o.Jev {
+		client, err := newJevClient(o.BaseURL, o.Model, os.Getenv(o.APIKeyEnv), o.JevConfig)
+		if err != nil {
+			return nil, fmt.Errorf("create jev scorer: %w", err)
 		}
-		missing = append(missing, i)
+		return client.scoreBatch, nil
 	}
-	if len(missing) == 0 {
-		return nil
-	}
-	requested := make([]ReadItem, len(missing))
-	for index, i := range missing {
-		requested[index] = rows[i]
+	client, err := provider.New(provider.Config{
+		BaseURL: o.BaseURL, APIKey: os.Getenv(o.APIKeyEnv), Model: o.Model,
+		Timeout: 90 * time.Second, MaxResponseBytes: modelResponseCap,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create model scorer: %w", err)
 	}
 	prompt := o.Prompt
 	if prompt == "" {
 		prompt = config.Default().ReviewModelPrompt
 	}
+	return func(ctx context.Context, rows []ReadItem) ([]batchVerdict, error) {
+		return scoreProviderBatch(ctx, client, prompt, rows)
+	}, nil
+}
+
+func scoreProviderBatch(ctx context.Context, client *provider.Client, prompt string, requested []ReadItem) ([]batchVerdict, error) {
+	out := make([]batchVerdict, len(requested))
 	response, err := client.Complete(ctx, provider.Request{
 		Messages:    []provider.Message{{Role: "user", Content: prompt + modelPrompt(requested)}},
 		Temperature: float64Ptr(0),
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		for _, i := range missing {
-			degradeModelScore(&rows[i], err)
+		detail := safeModelError(err)
+		for i := range out {
+			out[i] = batchVerdict{status: "error", detail: detail}
 		}
-		return nil
+		return out, nil
 	}
 	scores, err := responseScores(response)
 	if err != nil {
-		for _, i := range missing {
-			degradeModelScore(&rows[i], err)
+		detail := safeModelError(err)
+		for i := range out {
+			out[i] = batchVerdict{status: "error", detail: detail}
 		}
-		return nil
+		return out, nil
 	}
 	byIndex := make(map[int]modelScore, len(scores))
 	for _, score := range scores {
@@ -187,32 +257,24 @@ func (o ModelOptions) scoreBatch(ctx context.Context, client *provider.Client, r
 		byIndex[score.Index] = score
 	}
 	if err != nil {
-		for _, i := range missing {
-			degradeModelScore(&rows[i], err)
+		detail := safeModelError(err)
+		for i := range out {
+			out[i] = batchVerdict{status: "error", detail: detail}
 		}
-		return nil
+		return out, nil
 	}
-	for local, i := range missing {
-		score, ok := byIndex[local]
+	for i := range requested {
+		score, ok := byIndex[i]
 		switch {
 		case !ok:
-			// The judge answered the batch but abstained on this row.
-			markModelInconclusive(&rows[i], "no score returned for this row")
+			out[i] = batchVerdict{status: "inconclusive", detail: "no score returned for this row"}
 		case score.Score < minModelScore || score.Score > maxModelScore:
-			// The judge committed an unusable verdict for this row.
-			markModelInconclusive(&rows[i], fmt.Sprintf("score %d outside %d-%d", score.Score, minModelScore, maxModelScore))
+			out[i] = batchVerdict{status: "inconclusive", detail: fmt.Sprintf("score %d outside %d-%d", score.Score, minModelScore, maxModelScore)}
 		default:
-			// Key before applyModelScore mutates the row; cache entries are
-			// keyed on the deterministic pre-scoring state.
-			key := cacheKey(o, rows[i])
-			cached := cachedModelScore{Score: score.Score, Summary: strings.TrimSpace(score.Summary), Reasons: cleanModelReasons(score.Reasons)}
-			applyModelScore(&rows[i], cached)
-			if o.ContentHashes == nil || o.ContentHashes[rows[i].Path] != "" {
-				storeModelScore(o, cache, key, cached)
-			}
+			out[i] = batchVerdict{status: "success", score: score.Score, summary: score.Summary, reasons: score.Reasons}
 		}
 	}
-	return nil
+	return out, nil
 }
 
 func responseScores(response provider.Response) ([]modelScore, error) {
@@ -276,20 +338,10 @@ const (
 	maxModelScore = 5
 )
 
-// markModelInconclusive records that the model judge did not commit a usable
-// verdict for a row: it either omitted the row from an otherwise valid
-// response or returned a score outside the contract. The deterministic score
-// is retained so ranking is unchanged, and the recorded reason distinguishes
-// "the judge did not decide" (model_inconclusive) from "the pipe broke"
-// (model_error). Abstentions are deliberately not cached; the row is asked
-// again on the next run.
 func markModelInconclusive(row *ReadItem, detail string) {
 	row.ModelVerdict = &ModelVerdict{Status: "inconclusive", Detail: sanitizeModelDetail(detail)}
 }
 
-func degradeModelScore(row *ReadItem, err error) {
-	row.ModelVerdict = &ModelVerdict{Status: "error", Detail: safeModelError(err)}
-}
 func safeModelError(err error) string {
 	if err == nil {
 		return "unknown"
@@ -306,9 +358,11 @@ func safeModelError(err error) string {
 	}
 	return "provider or verdict validation failed"
 }
+
 func sanitizeModelDetail(detail string) string {
 	return strings.NewReplacer("\n", " ", "\r", " ").Replace(detail)
 }
+
 func cleanModelReasons(reasons []string) []string {
 	result := make([]string, 0, len(reasons))
 	for _, reason := range reasons {
@@ -318,6 +372,7 @@ func cleanModelReasons(reasons []string) []string {
 	}
 	return result
 }
+
 func float64Ptr(value float64) *float64 { return &value }
 
 // Successful verdicts move only among successful kept positions. All other

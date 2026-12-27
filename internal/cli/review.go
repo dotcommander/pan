@@ -38,6 +38,7 @@ type ReviewReportCmd struct {
 	BaseURL   string   `name:"base-url" help:"OpenAI-compatible provider base URL for --model."`
 	APIKeyEnv string   `name:"api-key-env" help:"Environment variable holding the provider API key."`
 	Local     bool     `name:"local" help:"Use the documented loopback model profile."`
+	Jev       bool     `name:"jev" help:"Use the Jev typed-verdict rubric scorer."`
 	NoCache   bool     `name:"no-cache" help:"Bypass the bounded persisted model score cache."`
 	CacheDir  string   `name:"cache-dir" type:"path" help:"Directory for persisted model score cache."`
 	Markdown  bool     `name:"markdown" help:"Emit the report body as Markdown instead of the envelope."`
@@ -66,7 +67,7 @@ func (c ReviewReportCmd) Validate() error {
 	case c.MaxBytes <= 0:
 		return errors.New("--max-bytes must be positive")
 	}
-	if _, err := (review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, NoCache: c.NoCache, CacheDir: c.CacheDir}).Resolve(); err != nil {
+	if _, err := (review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, Jev: c.Jev, Top: c.Top, NoCache: c.NoCache, CacheDir: c.CacheDir}).Resolve(); err != nil {
 		return err
 	}
 	if err := (review.Options{Top: c.Top, Focus: c.Focus, Include: c.Include, Exclude: c.Exclude, Inventory: c.Inventory, WhyTop: c.WhyTop}).Validate(); err != nil {
@@ -86,6 +87,7 @@ func (c ReviewReportCmd) previewConflicts() []string {
 	}{
 		{"--model", c.Model != ""},
 		{"--local", c.Local},
+		{"--jev", c.Jev},
 		{"--base-url", c.BaseURL != ""},
 		{"--api-key-env", c.APIKeyEnv != ""},
 		{"--no-cache", c.NoCache},
@@ -121,7 +123,7 @@ func (c ReviewReportCmd) options() app.ReviewOptions {
 		Days:     c.Days,
 		MaxBytes: c.MaxBytes,
 		Patterns: c.Patterns,
-		Model:    review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, NoCache: c.NoCache, CacheDir: c.CacheDir},
+		Model:    review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, Jev: c.Jev, Top: c.Top, NoCache: c.NoCache, CacheDir: c.CacheDir},
 	}
 }
 

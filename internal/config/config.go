@@ -28,6 +28,7 @@ var defaults []byte
 // config file stays valid; Normalized fills them in.
 type Config struct {
 	ReviewModelPrompt string        `yaml:"review_model_prompt" json:"review_model_prompt"`
+	ReviewJev         JevRules      `yaml:"review_jev" json:"review_jev"`
 	MaxFiles          int           `yaml:"max_files" json:"max_files"`
 	MaxFileBytes      int64         `yaml:"max_file_bytes" json:"max_file_bytes"`
 	MaxTotalBytes     int64         `yaml:"max_total_bytes" json:"max_total_bytes"`
@@ -192,6 +193,9 @@ func (c Config) validate() error {
 	if err := c.validateProcessLimits(); err != nil {
 		return err
 	}
+	if err := c.ReviewJev.validate(); err != nil {
+		return err
+	}
 	return c.Clean.validate()
 }
 
@@ -304,6 +308,7 @@ func (c Config) Normalized() Config {
 	if c.ReviewModelPrompt == "" {
 		c.ReviewModelPrompt = d.ReviewModelPrompt
 	}
+	c.ReviewJev = c.ReviewJev.Normalized()
 	if c.MaxFiles == 0 {
 		c.MaxFiles = d.MaxFiles
 	}

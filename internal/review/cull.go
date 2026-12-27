@@ -1,6 +1,7 @@
 package review
 
 import (
+	"path"
 	"strings"
 )
 
@@ -11,21 +12,27 @@ const CullLedgerSchema = "pan.cull/v1"
 // one lane; production review starts with kept, alternate rows are the next
 // targets, and the remaining lanes are separated from the production queue.
 const (
-	LaneKept      = "kept"
-	LaneAlternate = "alternate"
-	LaneTest      = "test"
-	LaneDocs      = "docs"
-	LaneGenerated = "generated"
-	LaneLowSignal = "low-signal"
+	LaneKept          = "kept"
+	LaneAlternate     = "alternate"
+	LaneDuplicate     = "duplicate-surface"
+	LaneNeedsEvidence = "needs-evidence"
+	LaneTest          = "test"
+	LaneDocs          = "docs"
+	LaneGenerated     = "generated"
+	LaneLowSignal     = "low-signal"
 )
 
 // Cull thresholds: a row needs corroboration from at least keptReasons
 // independent signals at or above keptScore to seed production review;
-// weaker multi-signal rows stay alternates.
+// weaker multi-signal rows stay alternates, single lexical signals route to
+// needs-evidence, and duplicate sibling surfaces below the high-risk bypass
+// score collapse into duplicate-surface.
 const (
-	keptScore      = 20
-	keptReasons    = 2
-	alternateScore = 8
+	keptScore                    = 20
+	keptReasons                  = 2
+	alternateScore               = 8
+	maxKeptSeeds                 = 24
+	highRiskDuplicateBypassScore = 40
 )
 
 // Disposition is one row's deterministic cull classification.
@@ -55,7 +62,16 @@ type CullLedger struct {
 // cullLaneOrder returns the canonical lane order used for counts and
 // validation, rebuilt per caller so the package owns no global tables.
 func cullLaneOrder() []string {
-	return []string{LaneKept, LaneAlternate, LaneTest, LaneDocs, LaneGenerated, LaneLowSignal}
+	return []string{
+		LaneKept,
+		LaneAlternate,
+		LaneDuplicate,
+		LaneNeedsEvidence,
+		LaneTest,
+		LaneDocs,
+		LaneGenerated,
+		LaneLowSignal,
+	}
 }
 
 // ValidLane reports whether lane is a canonical cull lane.
@@ -68,33 +84,55 @@ func ValidLane(lane string) bool {
 	return false
 }
 
-// CullDispositions classifies every read-queue row deterministically. The
-// classification is a pure function of the row: path shape first, then the
-// corroboration thresholds over score and reasons.
+// CullDispositions classifies every read-queue row deterministically in rank
+// order: path shape first, then surface-key deduplication, corroboration
+// thresholds with the 24-seed kept cap, and single-signal lexical routing.
 func CullDispositions(items []ReadItem) []Disposition {
 	dispositions := make([]Disposition, len(items))
+	seenSurfaces := make(map[string]string, len(items))
+	keptCount := 0
 	for i, item := range items {
-		dispositions[i] = cullDisposition(item)
+		lower := strings.ToLower(strings.ReplaceAll(item.Path, `\`, "/"))
+		switch {
+		case isGeneratedPath(lower):
+			dispositions[i] = Disposition{LaneGenerated, "generated, minified, or derived artifact path"}
+			continue
+		case isCullTestPath(lower):
+			dispositions[i] = Disposition{LaneTest, "test or fixture path separated from the production queue"}
+			continue
+		case isDocsPath(lower):
+			dispositions[i] = Disposition{LaneDocs, "documentation path separated from the production queue"}
+			continue
+		}
+
+		key := surfaceKey(item)
+		if dupOf, isDup := seenSurfaces[key]; isDup && item.Score < highRiskDuplicateBypassScore {
+			dispositions[i] = Disposition{LaneDuplicate, "same evidence surface represented by stronger row " + dupOf}
+			continue
+		}
+
+		reasons := nonTrivialReasons(item.Why)
+		switch {
+		case item.Score >= keptScore && len(reasons) >= keptReasons:
+			seenSurfaces[key] = item.Path
+			if keptCount < maxKeptSeeds {
+				keptCount++
+				dispositions[i] = Disposition{LaneKept, "multi-signal production review seed"}
+			} else {
+				dispositions[i] = Disposition{LaneAlternate, "strong seed beyond kept cap"}
+			}
+		case item.Score >= alternateScore:
+			if isSingleSignalLexical(reasons) {
+				dispositions[i] = Disposition{LaneNeedsEvidence, "single-signal lexical evidence needs corroboration"}
+			} else {
+				seenSurfaces[key] = item.Path
+				dispositions[i] = Disposition{LaneAlternate, "plausible next review target"}
+			}
+		default:
+			dispositions[i] = Disposition{LaneLowSignal, "weak evidence intersection below the alternate threshold"}
+		}
 	}
 	return dispositions
-}
-
-func cullDisposition(item ReadItem) Disposition {
-	lower := strings.ToLower(item.Path)
-	switch {
-	case isGeneratedPath(lower):
-		return Disposition{LaneGenerated, "generated, minified, or derived artifact path"}
-	case isCullTestPath(lower):
-		return Disposition{LaneTest, "test or fixture path separated from the production queue"}
-	case isDocsPath(lower):
-		return Disposition{LaneDocs, "documentation path separated from the production queue"}
-	case item.Score >= keptScore && len(item.Why) >= keptReasons:
-		return Disposition{LaneKept, "multi-signal production review seed"}
-	case item.Score >= alternateScore:
-		return Disposition{LaneAlternate, "plausible next review target"}
-	default:
-		return Disposition{LaneLowSignal, "weak evidence intersection below the alternate threshold"}
-	}
 }
 
 // BuildCullLedger classifies the read queue and returns the bounded ledger:
@@ -114,6 +152,80 @@ func BuildCullLedger(items []ReadItem) *CullLedger {
 		})
 	}
 	return ledger
+}
+
+func surfaceKey(item ReadItem) string {
+	clean := path.Clean(strings.ReplaceAll(item.Path, `\`, "/"))
+	dir := path.Dir(clean)
+	reasons := nonTrivialReasons(item.Why)
+	prefixes := make([]string, 0, 2)
+	for _, reason := range reasons {
+		norm := normalizeSurfaceReason(reason)
+		if norm == "" {
+			continue
+		}
+		prefixes = append(prefixes, norm)
+		if len(prefixes) == 2 {
+			break
+		}
+	}
+	joined := "none"
+	if len(prefixes) > 0 {
+		joined = strings.Join(prefixes, "+")
+	}
+	if dir == "." {
+		ext := strings.ToLower(path.Ext(clean))
+		if ext == "" {
+			ext = path.Base(clean)
+		}
+		return dir + "|" + ext + "|" + joined
+	}
+	return dir + "|" + joined
+}
+
+func nonTrivialReasons(reasons []string) []string {
+	out := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		switch reason {
+		case "", "low-signal", "doc_only:content_patterns_skipped", "scan:content_truncated", "explicit-include", "intent-match":
+			continue
+		}
+		out = append(out, reason)
+	}
+	return out
+}
+
+func normalizeSurfaceReason(reason string) string {
+	switch {
+	case strings.HasPrefix(reason, "churn:"):
+		return "churn"
+	case strings.HasPrefix(reason, "history:"):
+		return "history:fix"
+	case strings.HasPrefix(reason, "ownership:"):
+		return "ownership"
+	case strings.HasPrefix(reason, "stale-marker:"):
+		return "stale-marker"
+	case strings.HasPrefix(reason, "churn_profile:"):
+		return reason
+	default:
+		return reason
+	}
+}
+
+func isSingleSignalLexical(reasons []string) bool {
+	if len(reasons) != 1 {
+		return false
+	}
+	only := reasons[0]
+	if !strings.HasPrefix(only, "risk:") {
+		return false
+	}
+	switch only {
+	case "risk:architecture", "risk:coupling", "risk:dependency-policy":
+		return false
+	default:
+		return true
+	}
 }
 
 func isGeneratedPath(lower string) bool {
@@ -136,9 +248,13 @@ func isCullTestPath(lower string) bool {
 		strings.HasPrefix(lower, "fixtures/") ||
 		strings.HasSuffix(lower, "_test.go") ||
 		strings.HasSuffix(lower, ".test.ts") ||
+		strings.HasSuffix(lower, ".test.tsx") ||
 		strings.HasSuffix(lower, ".test.js") ||
+		strings.HasSuffix(lower, ".test.jsx") ||
 		strings.HasSuffix(lower, ".spec.ts") ||
-		strings.HasSuffix(lower, ".spec.js")
+		strings.HasSuffix(lower, ".spec.tsx") ||
+		strings.HasSuffix(lower, ".spec.js") ||
+		strings.HasSuffix(lower, ".spec.jsx")
 }
 
 func isDocsPath(lower string) bool {

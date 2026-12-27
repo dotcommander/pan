@@ -53,7 +53,7 @@ func TestAgentReportRefreshesAfterMutationBetweenStdioRequests(t *testing.T) {
 	}
 	row := review.ReadItem{EvidenceID: "fixture", Path: "fixture.go"}
 	packet, err := state.AgentContext(context.Background(), review.Document{ReportID: "report"}, []review.ReadItem{row}, 4096)
-	if err != nil || len(packet.Targets) != 1 || packet.Targets[0].Content != string(changed) {
+	if err != nil || len(packet.Targets) != 1 || len(packet.Targets[0].Components) == 0 || packet.Targets[0].Components[0].Text != string(changed) {
 		t.Fatalf("context after stdio refresh=%#v err=%v", packet, err)
 	}
 }
@@ -79,7 +79,7 @@ func TestAgentContextUsesCapturedSourceAndRefusesStaleTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(packet.Targets) != 1 || packet.Targets[0].Content != "package fixture\nfunc Main() {}\n" || packet.Fingerprint == "" {
+	if packet.Schema != agent.ContextSchema || len(packet.Targets) != 1 || len(packet.Targets[0].Components) == 0 || packet.Targets[0].Components[0].Text != "package fixture\nfunc Main() {}\n" || packet.Fingerprint == "" {
 		t.Fatalf("packet = %#v", packet)
 	}
 	assertAgentContextBounds(t, state, doc, row)
@@ -106,7 +106,7 @@ func assertAgentContextRefresh(t *testing.T, state *AgentServeState, doc review.
 		t.Fatalf("rebuild after changed source: %v", statusErr)
 	}
 	updated, err := state.AgentContext(context.Background(), doc, []review.ReadItem{row}, 4096)
-	if err != nil || len(updated.Targets) != 1 || updated.Targets[0].Content != string(changed) {
+	if err != nil || len(updated.Targets) != 1 || len(updated.Targets[0].Components) == 0 || updated.Targets[0].Components[0].Text != string(changed) {
 		t.Fatalf("rebuilt context=%#v err=%v", updated, err)
 	}
 }
@@ -115,7 +115,7 @@ func assertAgentContextBounds(t *testing.T, state *AgentServeState, doc review.D
 	t.Helper()
 	secret := review.ReadItem{EvidenceID: "secret", Path: ".env"}
 	redacted, err := state.AgentContext(context.Background(), doc, []review.ReadItem{secret}, 4096)
-	if err != nil || len(redacted.Targets) != 0 || len(redacted.Omissions) != 1 || strings.Contains(strings.Join(redacted.Omissions, ""), "must-not-leak") {
+	if err != nil || len(redacted.Targets) != 1 || redacted.Targets[0].Resolution != "redacted" || len(redacted.Targets[0].Components) != 1 || redacted.Targets[0].Components[0].Text != agent.RedactedSecretMarker {
 		t.Fatalf("redacted packet=%#v err=%v", redacted, err)
 	}
 	if _, budgetErr := state.AgentContext(context.Background(), doc, []review.ReadItem{row}, 1); !errors.Is(budgetErr, agent.ErrContextBudgetTooSmall) {
@@ -144,11 +144,44 @@ func TestAgentContextOmitsInlineSourceCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		packet, err := state.AgentContext(context.Background(), review.Document{ReportID: "report"}, []review.ReadItem{{Path: "main.go"}}, 4096)
-		if err != nil || len(packet.Targets) != 0 || len(packet.Omissions) != 1 || packet.Omissions[0] != "main.go: redacted secret source" {
-			t.Fatalf("inline credential was not omitted: err=%v", err)
+		if err != nil || len(packet.Targets) != 1 || packet.Targets[0].Resolution != "redacted" || len(packet.Targets[0].Components) != 1 || packet.Targets[0].Components[0].Text != agent.RedactedSecretMarker {
+			t.Fatalf("inline credential was not atomically redacted: packet=%#v err=%v", packet, err)
 		}
 		if _, retained := state.sources["main.go"]; retained {
 			t.Fatal("credential source retained in session capture")
 		}
+	}
+}
+
+func TestAgentContextSlicesGoDeclarationAndFitsNeighbors(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	src := "package app\nimport \"os\"\nfunc Helper() {}\n\n// Dangerous runs a command.\nfunc Dangerous() {\n\tos.WriteFile(\"x\", nil, 0o600)\n}\n"
+	testSrc := "package app\nfunc TestDangerous() {}\n"
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app_test.go"), []byte(testSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := New(Deps{Config: config.Config{MaxFiles: 20, MaxFileBytes: 4096, MaxTotalBytes: 16384, MaxNodes: 50, MaxInstructions: 5, OutputBudget: 4096, CommandTimeout: time.Second}})
+	state := service.AgentServe(root)
+	if _, err := state.AgentStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	row := review.ReadItem{EvidenceID: "sha256:" + strings.Repeat("1", 64), Path: "app.go", Score: 25, Lane: review.LaneKept, Why: []string{"risk:data-integrity", "churn:3 commits in last 30 days"}}
+	packet, err := state.AgentContext(context.Background(), review.Document{ReportID: "report"}, []review.ReadItem{row}, 8192)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packet.Targets) != 1 || packet.Targets[0].Resolution != "go_declaration" {
+		t.Fatalf("expected go_declaration resolution, got %+v", packet.Targets)
+	}
+	text := packet.Targets[0].Components[0].Text
+	if !strings.Contains(text, "func Dangerous()") || strings.Contains(text, "func Helper()") {
+		t.Fatalf("expected enclosing declaration only, got %q", text)
+	}
+	if len(packet.Targets[0].Components) < 2 || packet.Targets[0].Components[1].Kind != "test" {
+		t.Fatalf("expected sibling test component, got %+v", packet.Targets[0].Components)
 	}
 }

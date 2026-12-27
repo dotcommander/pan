@@ -26,9 +26,15 @@ type AgentStdioCmd struct {
 
 // Run executes `pan agent stdio`.
 func (c AgentStdioCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	var outcomes agent.OutcomeWriter
+	var (
+		outcomes agent.OutcomeWriter
+		err      error
+	)
 	if c.Outcomes != "" {
-		outcomes = agent.AppendOutcome(c.Outcomes)
+		outcomes, err = agent.OpenOutcomeLedger(c.Outcomes)
+		if err != nil {
+			return err
+		}
 	}
 	state := deps.App.AgentServe(root.Repo)
 	return agent.RunWithSession(ctx, bufio.NewReader(deps.In), deps.Out, agent.Session{Build: state.AgentReport, Context: state.AgentContext, Verify: state.AgentVerify, Outcomes: outcomes})

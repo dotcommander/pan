@@ -156,14 +156,18 @@ func ApplyOptionsWithSelection(report Report, options Options) (SelectionResult,
 		}
 		decisions[i].SelectedRank = selected
 	}
-	for i := range items {
-		items[i].Rank = i + 1
-		items[i].EvidenceID = EvidenceIdentity(items[i])
-		items[i].Lane = CullDispositions(items[i : i+1])[0].Lane
-	}
 	if options.Top > 0 && len(items) > options.Top {
 		items = items[:options.Top]
 	}
+	for i := range items {
+		items[i].Rank = i + 1
+		items[i].EvidenceID = EvidenceIdentity(items[i])
+	}
+	dispositions := CullDispositions(items)
+	for i := range items {
+		items[i].Lane = dispositions[i].Lane
+	}
+	annotateReadItems(items, "")
 	if len(items) != selected {
 		return SelectionResult{}, fmt.Errorf("review: selected %d rows but recorded %d decisions", len(items), selected)
 	}

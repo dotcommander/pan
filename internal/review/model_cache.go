@@ -38,11 +38,15 @@ func resolveModelCacheDir(o ModelOptions) (ModelOptions, error) {
 
 func cacheKey(o ModelOptions, row ReadItem) string {
 	contentHash := o.ContentHashes[row.Path]
+	promptOrPolicy := o.Prompt
+	if o.Jev {
+		promptOrPolicy = "jev:" + verdictPolicyDigest(o.JevConfig)
+	}
 	data, _ := json.Marshal(struct {
 		Contract, Model, BaseURL, Path, ContentHash, Lane, Prompt string
 		Score                                                     int
 		Why                                                       []string
-	}{"pan.model-ranking/v2", o.Model, o.BaseURL, row.Path, contentHash, row.Lane, o.Prompt, row.Score, row.Why})
+	}{"pan.model-ranking/v2", o.Model, o.BaseURL, row.Path, contentHash, row.Lane, promptOrPolicy, row.Score, row.Why})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

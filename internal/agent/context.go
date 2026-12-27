@@ -7,8 +7,11 @@ import (
 	"github.com/dotcommander/pan/internal/review"
 )
 
-// ContextSchema identifies bounded context packets.
-const ContextSchema = "pan.agent-context/v1"
+// ContextSchema identifies bounded, AST-sliced context packets with proof obligations.
+const ContextSchema = "pan.agent-context/v2"
+
+// RedactedSecretMarker is the atomic component marker emitted for secret-risk targets.
+const RedactedSecretMarker = "[redacted: secret-risk evidence]"
 
 var (
 	// ErrStaleEvidence reports evidence that changed after capture.
@@ -30,13 +33,25 @@ type ContextPacket struct {
 	Omissions   []string        `json:"omissions,omitempty"`
 }
 
-// ContextTarget contains one selected evidence target.
+// ContextComponent carries one bounded slice for a target or neighbor file.
+type ContextComponent struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// ContextTarget contains one selected evidence target with its deterministic
+// actionability class, proof obligation, slice resolution, and components.
 type ContextTarget struct {
-	EvidenceID  string   `json:"evidence_id"`
-	Path        string   `json:"path"`
-	Fingerprint string   `json:"fingerprint"`
-	Content     string   `json:"content"`
-	Why         []string `json:"why,omitempty"`
+	EvidenceID      string                 `json:"evidence_id"`
+	Path            string                 `json:"path"`
+	Fingerprint     string                 `json:"fingerprint,omitempty"`
+	Actionability   review.Actionability   `json:"actionability"`
+	Caveat          string                 `json:"caveat,omitempty"`
+	ProofObligation review.ProofObligation `json:"proof_obligation"`
+	Resolution      string                 `json:"resolution"`
+	Components      []ContextComponent     `json:"components"`
+	Why             []string               `json:"why,omitempty"`
 }
 
 // ContextBuilder builds one bounded context packet.
