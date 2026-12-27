@@ -11,15 +11,6 @@ exclude:
   - node_modules
   - .pan-cache
   - .work
-improve:
-  max_stdout_bytes: 8388608
-  max_stderr_bytes: 4096
-  coverage_floor: 0.70
-  test_timeout: 5m
-  branch_prefix: "pan/improve"
-  max_worklist_targets: 20
-  recent_window: 10
-  state_dir: ""
 lsp:
   max_frame_bytes: 33554432
   max_header_line_bytes: 8192
@@ -62,23 +53,3 @@ outgoing_git:
   max_log_bytes: 16777216
   max_header_bytes: 4096
   max_stderr_bytes: 4096
-
-review_model_prompt: |-
-  Evaluate the immutable candidate evidence. Return only a JSON array with one verdict for each request-local candidate index. Each object must have index (integer), score (integer from 1 to 5), summary (string), and reasons (array of strings). Do not change candidate evidence or deterministic scores. Candidates:
-
-review_jev:
-  model: ""
-  base_url: ""
-  api_key_env: "PAN_API_KEY"
-  timeout: 30s
-  policy_id: "pan.evidence-worthiness"
-  policy_version: "1"
-  dimension_id: "evidence_worthiness"
-  task: "Score one file as a premium-model target."
-  instruction: "Prefer files with impact times opportunity: central code, security/config/persistence boundaries, churn-like clues, complexity, TODO/FIXME, risky APIs, weak tests, or architectural leverage."
-  levels:
-    - "low signal"
-    - "minor"
-    - "plausible"
-    - "strong"
-    - "urgent/high leverage"

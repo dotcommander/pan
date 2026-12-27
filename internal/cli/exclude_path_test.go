@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/cli"
 	"github.com/dotcommander/pan/internal/config"
 )
@@ -38,7 +37,7 @@ func TestExcludePathScopesCapture(t *testing.T) {
 			cfg.Exclude = append(cfg.Exclude, "configured")
 			original := slices.Clone(cfg.Exclude)
 			var out bytes.Buffer
-			deps := cli.Deps{App: app.New(app.Deps{Config: cfg, SnapshotSource: "live", CacheDir: t.TempDir()}), Out: &out}
+			deps := cli.Deps{Workspace: analyze.Workspace{Config: cfg, LiveOnly: true, CacheDir: t.TempDir()}, Out: &out}
 			if loaded {
 				deps.LoadConfig = func() (config.Config, error) { return cfg, nil }
 			}
@@ -65,7 +64,7 @@ func TestExcludePathScopesCapture(t *testing.T) {
 					t.Errorf("missing exclusion receipt for %s: %+v", name, envelope.Analysis)
 				}
 			}
-			if !slices.Equal(cfg.Exclude, original) || !slices.Equal(deps.App.EffectiveConfig().Config.Exclude, config.NormalizeExcludes(original)) {
+			if !slices.Equal(cfg.Exclude, original) || !slices.Equal(deps.Workspace.Config.Normalized().Exclude, config.NormalizeExcludes(original)) {
 				t.Fatal("invocation mutated configured exclusions")
 			}
 		})

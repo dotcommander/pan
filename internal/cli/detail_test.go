@@ -39,29 +39,21 @@ func TestBriefDetailProjections(t *testing.T) {
 	}
 }
 
-func TestBriefPathsPlainAndAliasParity(t *testing.T) {
+func TestBriefPathsPlain(t *testing.T) {
 	t.Parallel()
-	var contextOut, aliasOut bytes.Buffer
-	for _, tc := range []struct {
-		args []string
-		out  *bytes.Buffer
-	}{
-		{[]string{"context", "brief", "--detail", "paths"}, &contextOut},
-		{[]string{"brief", "--detail", "paths"}, &aliasOut},
-	} {
-		if err := cli.Run(context.Background(), append([]string{"--repo", basicGoRepo(), "--format", "text"}, tc.args...), newTestDeps(tc.out)); err != nil {
-			t.Fatal(err)
-		}
+	var contextOut bytes.Buffer
+	if err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "text", "context", "brief", "--detail", "paths"}, newTestDeps(&contextOut)); err != nil {
+		t.Fatal(err)
 	}
-	if contextOut.String() != aliasOut.String() || !strings.Contains(contextOut.String(), "internal/service/service.go\n") {
-		t.Fatalf("path outputs differ or lack ranked path:\ncontext=%q\nalias=%q", contextOut.String(), aliasOut.String())
+	if !strings.Contains(contextOut.String(), "internal/service/service.go\n") {
+		t.Fatalf("path output lacks ranked path:\n%q", contextOut.String())
 	}
 }
 
 func TestBriefDetailRejectsMixedCase(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "json", "brief", "--detail", "Evidence"}, newTestDeps(&out))
+	err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "json", "context", "brief", "--detail", "Evidence"}, newTestDeps(&out))
 	if err == nil {
 		t.Fatalf("mixed-case detail unexpectedly accepted: %s", out.String())
 	}
@@ -69,7 +61,7 @@ func TestBriefDetailRejectsMixedCase(t *testing.T) {
 
 func TestBriefOmittedFieldsSorted(t *testing.T) {
 	t.Parallel()
-	got := runJSON(t, []string{"--repo", basicGoRepo(), "--format", "json", "brief"})
+	got := runJSON(t, []string{"--repo", basicGoRepo(), "--format", "json", "context", "brief"})
 	var envelope struct {
 		Result struct {
 			Omitted []string `json:"omitted_fields"`

@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/gitexec"
-	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const maxGitErrorBytes = 4 << 10
@@ -43,9 +42,9 @@ func readGitBounded(ctx context.Context, root string, outputCap int, args ...str
 	if _, ok := gitSubcommand(args); !ok {
 		return "", fmt.Errorf("git subcommand not allowlisted for read-only use: %v", args)
 	}
-	result, err := gitexec.Run(ctx, gitexec.Command(root, args...), ownedprocess.Limits{StdoutBytes: outputCap, StderrBytes: maxGitErrorBytes})
+	result, err := sys.RunGit(ctx, sys.GitCommand(root, args...), sys.Limits{StdoutBytes: outputCap, StderrBytes: maxGitErrorBytes})
 	if err != nil {
-		if errors.Is(err, ownedprocess.ErrOutputLimit) {
+		if errors.Is(err, sys.ErrOutputLimit) {
 			return "", fmt.Errorf("git output exceeded %d bytes: %w", outputCap, err)
 		}
 		if ctx.Err() != nil {

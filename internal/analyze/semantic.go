@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/sys"
 	"golang.org/x/tools/go/packages"
 )
 
 func semanticGoEnv() []string {
-	return append(ownedprocess.ScrubEnv(os.Environ()), "GOPACKAGESDRIVER=off", "GOTOOLCHAIN=local", "CGO_ENABLED=0")
+	return append(sys.ScrubEnv(os.Environ()), "GOPACKAGESDRIVER=off", "GOTOOLCHAIN=local", "CGO_ENABLED=0")
 }
 
 func (b *builder) admittedGoPatterns(patterns []string) []string {

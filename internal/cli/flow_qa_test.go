@@ -36,7 +36,7 @@ func flowQARepo(t *testing.T) string {
 func TestFlowAmbiguityEmitsJSONFailure(t *testing.T) {
 	t.Parallel()
 	root := flowQARepo(t)
-	for _, command := range [][]string{{"flow", "calls"}, {"flow", "impact"}, {"impact"}} {
+	for _, command := range [][]string{{"flow", "calls"}, {"flow", "callers"}} {
 		t.Run(strings.Join(command, "-"), func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
@@ -77,7 +77,7 @@ func TestFlowImpactOnlyReturnsSelectedIncomingCallers(t *testing.T) {
 	if len(callEnvelope.Result) != 2 {
 		t.Fatalf("want incoming + outgoing, got %s", calls.String())
 	}
-	for _, command := range [][]string{{"flow", "impact"}, {"impact"}} {
+	for _, command := range [][]string{{"flow", "callers"}} {
 		t.Run(strings.Join(command, "-"), func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer

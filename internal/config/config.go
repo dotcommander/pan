@@ -23,23 +23,20 @@ import (
 var defaults []byte
 
 // Config is pan's effective runtime configuration: every bounded-analysis
-// limit plus the improve and language-server policy rules. Zero values
-// mean "use the embedded default" so a partially populated user config
-// file stays valid; Normalized fills them in.
+// limit plus language-server policy rules. Zero values mean "use the
+// embedded default" so a partially populated user config file stays valid;
+// Normalized fills them in.
 type Config struct {
-	ReviewModelPrompt string        `yaml:"review_model_prompt" json:"review_model_prompt"`
-	ReviewJev         JevRules      `yaml:"review_jev" json:"review_jev"`
-	MaxFiles          int           `yaml:"max_files" json:"max_files"`
-	MaxFileBytes      int64         `yaml:"max_file_bytes" json:"max_file_bytes"`
-	MaxTotalBytes     int64         `yaml:"max_total_bytes" json:"max_total_bytes"`
-	MaxNodes          int           `yaml:"max_nodes" json:"max_nodes"`
-	MaxInstructions   int           `yaml:"max_instructions" json:"max_instructions"`
-	CommandTimeout    time.Duration `yaml:"command_timeout" json:"command_timeout"`
-	OutputBudget      int           `yaml:"output_budget" json:"output_budget"`
-	Exclude           []string      `yaml:"exclude" json:"exclude"`
+	MaxFiles        int           `yaml:"max_files" json:"max_files"`
+	MaxFileBytes    int64         `yaml:"max_file_bytes" json:"max_file_bytes"`
+	MaxTotalBytes   int64         `yaml:"max_total_bytes" json:"max_total_bytes"`
+	MaxNodes        int           `yaml:"max_nodes" json:"max_nodes"`
+	MaxInstructions int           `yaml:"max_instructions" json:"max_instructions"`
+	CommandTimeout  time.Duration `yaml:"command_timeout" json:"command_timeout"`
+	OutputBudget    int           `yaml:"output_budget" json:"output_budget"`
+	Exclude         []string      `yaml:"exclude" json:"exclude"`
 	// IncludePaths is an exact-file, request-local exclusion override.
 	IncludePaths []string         `yaml:"-" json:"-"`
-	Improve      ImproveRules     `yaml:"improve" json:"improve"`
 	Lsp          LspRules         `yaml:"lsp" json:"lsp"`
 	OutgoingGit  OutgoingGitRules `yaml:"outgoing_git" json:"outgoing_git"`
 	Structure    StructureRules   `yaml:"structure" json:"structure"`
@@ -69,24 +66,6 @@ type LspLanguage struct {
 	FileTypes   []string `yaml:"file_types" json:"file_types"`
 	RootMarkers []string `yaml:"root_markers" json:"root_markers"`
 	Servers     []string `yaml:"servers" json:"servers"`
-}
-
-// ImproveRules owns every guarded improvement policy value: the prep
-// coverage floor, the target test-suite timeout, the isolation branch
-// prefix, the prep worklist bound, the recent-history aggregation window,
-// and the optional state directory override (empty resolves to the user
-// config directory). All values are configuration data; zero values mean
-// "use the embedded default" so a partially populated user file stays
-// valid.
-type ImproveRules struct {
-	MaxStdoutBytes     int           `yaml:"max_stdout_bytes" json:"max_stdout_bytes"`
-	MaxStderrBytes     int           `yaml:"max_stderr_bytes" json:"max_stderr_bytes"`
-	CoverageFloor      float64       `yaml:"coverage_floor" json:"coverage_floor"`
-	TestTimeout        time.Duration `yaml:"test_timeout" json:"test_timeout"`
-	BranchPrefix       string        `yaml:"branch_prefix" json:"branch_prefix"`
-	MaxWorklistTargets int           `yaml:"max_worklist_targets" json:"max_worklist_targets"`
-	RecentWindow       int           `yaml:"recent_window" json:"recent_window"`
-	StateDir           string        `yaml:"state_dir" json:"state_dir"`
 }
 
 // Default returns the configuration encoded in the embedded defaults asset.
@@ -173,16 +152,10 @@ func (c Config) validate() error {
 	if c.OutputBudget < 0 {
 		return errors.New("config: output_budget must not be negative")
 	}
-	if err := c.Improve.validate(); err != nil {
-		return err
-	}
 	if err := c.Lsp.validate(); err != nil {
 		return err
 	}
 	if err := c.validateProcessLimits(); err != nil {
-		return err
-	}
-	if err := c.ReviewJev.validate(); err != nil {
 		return err
 	}
 	return nil
@@ -251,42 +224,10 @@ func (r LspRules) Normalized() LspRules {
 	return r
 }
 
-// validate enforces the improve policy invariants. The coverage floor is a
-// fraction in [0,1], the timeout and bounds must be positive where set, and
-// the branch prefix must be a valid, relative git branch name so the
-// isolated-copy branch can never resemble a flag or an absolute path.
-func (r ImproveRules) validate() error {
-	if r.CoverageFloor < 0 || r.CoverageFloor > 1 {
-		return errors.New("config: improve.coverage_floor must be between 0 and 1")
-	}
-	if r.TestTimeout < 0 {
-		return errors.New("config: improve.test_timeout must not be negative")
-	}
-	if r.MaxWorklistTargets < 0 {
-		return errors.New("config: improve.max_worklist_targets must not be negative")
-	}
-	if r.RecentWindow < 0 {
-		return errors.New("config: improve.recent_window must not be negative")
-	}
-	if r.BranchPrefix != "" {
-		if strings.HasPrefix(r.BranchPrefix, "-") || strings.HasPrefix(r.BranchPrefix, "/") || strings.Contains(r.BranchPrefix, "..") || strings.ContainsAny(r.BranchPrefix, " ~^:?*[\\\x00") {
-			return errors.New("config: improve.branch_prefix must be a relative git branch name")
-		}
-	}
-	if r.StateDir != "" && !filepath.IsAbs(r.StateDir) {
-		return errors.New("config: improve.state_dir must be an absolute path or empty")
-	}
-	return nil
-}
-
 // Normalized resolves zero values from the embedded defaults and
 // canonicalizes Exclude without aliasing the input slice.
 func (c Config) Normalized() Config {
 	d := Default()
-	if c.ReviewModelPrompt == "" {
-		c.ReviewModelPrompt = d.ReviewModelPrompt
-	}
-	c.ReviewJev = c.ReviewJev.Normalized()
 	if c.MaxFiles == 0 {
 		c.MaxFiles = d.MaxFiles
 	}
@@ -315,52 +256,9 @@ func (c Config) Normalized() Config {
 	c.IncludePaths = slices.Clone(c.IncludePaths)
 	slices.Sort(c.IncludePaths)
 	c.IncludePaths = slices.Compact(c.IncludePaths)
-	c.Improve = c.Improve.Normalized()
 	c.Lsp = c.Lsp.Normalized()
 	c.OutgoingGit = c.OutgoingGit.Normalized()
 	return c
-}
-
-// Normalized resolves every zero ImproveRules value from the embedded
-// defaults.
-func (r ImproveRules) Normalized() ImproveRules {
-	d := Default().Improve
-	if r.MaxStdoutBytes == 0 {
-		r.MaxStdoutBytes = d.MaxStdoutBytes
-	}
-	if r.MaxStderrBytes == 0 {
-		r.MaxStderrBytes = d.MaxStderrBytes
-	}
-	if r.CoverageFloor == 0 {
-		r.CoverageFloor = d.CoverageFloor
-	}
-	if r.TestTimeout == 0 {
-		r.TestTimeout = d.TestTimeout
-	}
-	if r.BranchPrefix == "" {
-		r.BranchPrefix = d.BranchPrefix
-	}
-	if r.MaxWorklistTargets == 0 {
-		r.MaxWorklistTargets = d.MaxWorklistTargets
-	}
-	if r.RecentWindow == 0 {
-		r.RecentWindow = d.RecentWindow
-	}
-	return r
-}
-
-// ImproveStateDir resolves the directory holding improve run history and
-// run packets: an explicitly configured state_dir when present, otherwise
-// <user config dir>/pan/improve. It never creates or modifies anything.
-func (r ImproveRules) ImproveStateDir() (string, error) {
-	if r.StateDir != "" {
-		return filepath.Abs(r.StateDir)
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve improve state directory: %w", err)
-	}
-	return filepath.Join(base, "pan", "improve"), nil
 }
 
 // NormalizeExcludes cleans, dedupes, and sorts repo-relative exclusion paths.

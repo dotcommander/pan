@@ -12,8 +12,7 @@ import (
 
 	"github.com/dlclark/regexp2"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
-	"github.com/dotcommander/pan/internal/pathmatch"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // CustomPatterns is a portable, deterministic local scoring catalog.
@@ -101,12 +100,12 @@ func LoadCustomPatterns(data []byte) (CustomPatterns, error) {
 // validateGlobSelectors rejects glob selectors that can never match a path.
 func validateGlobSelectors(kind string, index int, include, exclude []string) error {
 	for _, pattern := range include {
-		if err := pathmatch.Validate(pattern); err != nil {
+		if err := sys.ValidateGlob(pattern); err != nil {
 			return fmt.Errorf("%s include_globs: %w", fmt.Sprintf(kind, index), err)
 		}
 	}
 	for _, pattern := range exclude {
-		if err := pathmatch.Validate(pattern); err != nil {
+		if err := sys.ValidateGlob(pattern); err != nil {
 			return fmt.Errorf("%s exclude_globs: %w", fmt.Sprintf(kind, index), err)
 		}
 	}
@@ -161,12 +160,12 @@ func applyCustomPatterns(ctx context.Context, snap analyze.Snapshot, terms []pre
 		byPath[report.Files[i].Path] = i
 	}
 	for _, file := range snap.Files {
-		if fileclass.Classify(file.Path, file.Language, file.Generated) != fileclass.Production {
+		if sys.ClassifyFile(file.Path, file.Language, file.Generated) != sys.ClassProduction {
 			continue
 		}
 		index, found := byPath[file.Path]
 		if !found {
-			report.Files = append(report.Files, FileRisk{Path: file.Path, FileClass: string(fileclass.Production), Confidence: evidenceHeuristic})
+			report.Files = append(report.Files, FileRisk{Path: file.Path, FileClass: string(sys.ClassProduction), Confidence: evidenceHeuristic})
 			index = len(report.Files) - 1
 			byPath[file.Path] = index
 		}
@@ -216,10 +215,10 @@ type customRiskRules struct {
 // rule's glob selectors. An empty include list matches every path; any
 // exclude match vetoes the rule for the path.
 func selectorApplies(rel string, include, exclude []string) bool {
-	if len(include) > 0 && !pathmatch.MatchAny(include, rel) {
+	if len(include) > 0 && !sys.MatchAnyGlob(include, rel) {
 		return false
 	}
-	return !pathmatch.MatchAny(exclude, rel)
+	return !sys.MatchAnyGlob(exclude, rel)
 }
 
 func addCustomRisk(ctx context.Context, snap analyze.Snapshot, rel string, rules customRiskRules, risk *FileRisk) error {

@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/routefact"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 type traceRouteFile struct {
@@ -71,7 +71,7 @@ func TraceRoutes(ctx context.Context, snap analyze.Snapshot) ([]TraceRoute, []Tr
 				return true
 			}
 			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || !routefact.IsNetHTTPRegistration(selector.Sel.Name) {
+			if !ok || !sys.IsNetHTTPRegistration(selector.Sel.Name) {
 				return true
 			}
 			receiver, ok := selector.X.(*ast.Ident)
@@ -181,7 +181,7 @@ func traceServeMux(id *ast.Ident, imports map[string]string) bool {
 	return ok && traceHTTPQualifier(qualifier, imports)
 }
 
-func traceHTTPMethod(method string) bool { return routefact.IsHTTPMethod(method) }
+func traceHTTPMethod(method string) bool { return sys.IsHTTPMethod(method) }
 
 func traceRouteConditional(name string, file *ast.File) bool {
 	for _, group := range file.Comments {

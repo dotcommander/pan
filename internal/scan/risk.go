@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // maxGoModBytes bounds the go.mod read used for package fan-in scoring.
@@ -86,23 +86,23 @@ type RiskCoverage struct {
 type RiskOptions struct{ IncludeClasses []string }
 
 func defaultRiskOptions() RiskOptions {
-	return RiskOptions{IncludeClasses: []string{string(fileclass.Production)}}
+	return RiskOptions{IncludeClasses: []string{string(sys.ClassProduction)}}
 }
 
-func (o RiskOptions) admits(class fileclass.Class) bool {
+func (o RiskOptions) admits(class sys.FileClass) bool {
 	if len(o.IncludeClasses) == 0 {
-		return class == fileclass.Production
+		return class == sys.ClassProduction
 	}
 	for _, want := range o.IncludeClasses {
-		if want == "all" || want == string(class) || class == fileclass.Production {
+		if want == "all" || want == string(class) || class == sys.ClassProduction {
 			return true
 		}
 	}
 	return false
 }
 
-func (o RiskOptions) admitsFile(path string, class fileclass.Class) bool {
-	return o.admits(class) || (class == fileclass.Unknown && fileclass.IsArtifact(path))
+func (o RiskOptions) admitsFile(path string, class sys.FileClass) bool {
+	return o.admits(class) || (class == sys.ClassUnknown && sys.IsArtifactPath(path))
 }
 
 // riskPathTerm is one path-shape signal (Pan-style term scoring).

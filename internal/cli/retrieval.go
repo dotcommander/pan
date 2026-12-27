@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/cache"
 	"github.com/dotcommander/pan/internal/codemap"
+	"github.com/dotcommander/pan/internal/ranking"
 	"github.com/dotcommander/pan/internal/render"
 	"github.com/dotcommander/pan/internal/retrieval"
-	"github.com/dotcommander/pan/internal/retrievalstats"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // requireNonBlank rejects blank required positional selectors before any
@@ -87,18 +88,28 @@ func (c ContextMapCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx contex
 		ExplainScores: c.ExplainScores, IncludeTests: c.IncludeTests,
 	}
 	if c.JSONStructured {
-		output, err := deps.App.MapStructured(ctx, root.Repo, opts)
+		snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 		if err != nil {
 			return err
 		}
+		ranked, resolvedOpts, err := retrieval.MapInputs(ctx, snap, opts)
+		if err != nil {
+			return err
+		}
+		output := codemap.BuildStructured(snap, ranked, resolvedOpts)
 		encoder := json.NewEncoder(deps.Out)
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(output)
 	}
-	snap, result, err := deps.App.Map(ctx, root.Repo, opts)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	ranked, resolvedOpts, err := retrieval.MapInputs(ctx, snap, opts)
+	if err != nil {
+		return err
+	}
+	result := codemap.Build(ranked, resolvedOpts)
 	if !c.JSON && !c.JSONStructured && root.Format != formatJSON {
 		_, err := fmt.Fprint(deps.Out, result.Text)
 		return err
@@ -169,9 +180,22 @@ func (c ContextTaskCmd) Validate() error {
 
 // Run executes `pan context task`.
 func (c ContextTaskCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.Task(ctx, root.Repo, c.Goal, retrieval.TaskOptions{
+	absRoot := root.Repo
+	if resolved, err := filepath.Abs(root.Repo); err == nil {
+		absRoot = resolved
+	}
+	consumed, err := retrieval.NormalizeConsumed(absRoot, c.Consumed)
+	if err != nil {
+		return err
+	}
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	ranked := ranking.Rank(snap, sys.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{Intent: c.Goal, Consumed: consumed})
+	report, err := retrieval.Task(snap, ranked, c.Goal, retrieval.TaskOptions{
 		Tokens:   c.Tokens,
-		Consumed: c.Consumed,
+		Consumed: consumed,
 	})
 	if err != nil {
 		return err
@@ -189,7 +213,7 @@ func (c ContextTaskCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx conte
 // resolve the cache directory are returned; missing captured source simply
 // contributes zero file characters.
 func recordTaskSavings(snap analyze.Snapshot, report retrieval.TaskReport) error {
-	base, err := cache.DefaultDir()
+	base, err := analyze.DefaultCacheDir()
 	if err != nil {
 		return err
 	}
@@ -207,7 +231,7 @@ func recordTaskSavings(snap analyze.Snapshot, report retrieval.TaskReport) error
 			fileChars += len(source)
 		}
 	}
-	return retrievalstats.Append(base, retrievalstats.Record{
+	return retrieval.Append(base, retrieval.Record{
 		Root:        snap.Root,
 		Goal:        report.Goal,
 		Targets:     len(report.Targets),
@@ -243,9 +267,21 @@ func (c ContextFindCmd) Validate() error {
 
 // Run executes `pan context find`.
 func (c ContextFindCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, matches, err := deps.App.Find(ctx, root.Repo, c.Query, c.Kind, c.File)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
+	}
+	ranked := ranking.Rank(snap, sys.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
+	parsed := retrieval.EffectiveFindQuery(c.Query, c.Kind, c.File)
+	matches := retrieval.Find(ranked, parsed.Name, parsed.Kind, parsed.File)
+	if len(matches) == 0 {
+		if parsed.Name == "" {
+			return errors.New("symbol query is required")
+		}
+		snap.Diagnostics = append(snap.Diagnostics, analyze.Diagnostic{
+			Level:   "info",
+			Message: fmt.Sprintf("no symbols matched %q", c.Query),
+		})
 	}
 	limit := c.Top
 	if c.Limit != nil {
@@ -327,7 +363,12 @@ func (c ContextSymbolCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx con
 	if c.MaxSourceLines != nil {
 		maxSourceLines = *c.MaxSourceLines
 	}
-	snap, result, err := deps.App.SymbolContext(ctx, root.Repo, c.Query, retrieval.SymbolOptions{
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	ranked := ranking.Rank(snap, sys.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
+	result, err := retrieval.SymbolContext(snap, ranked, c.Query, retrieval.SymbolOptions{
 		Kind:              c.Kind,
 		File:              c.File,
 		MaxSourceLines:    maxSourceLines,
@@ -385,72 +426,16 @@ func (c ContextExplainCmd) Validate() error {
 
 // Run executes `pan context explain`.
 func (c ContextExplainCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, result, err := deps.App.Explain(ctx, root.Repo, c.File, c.Tokens)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	ranked := ranking.Rank(snap, sys.ModulePathBytes(snap.Captured["go.mod"]), ranking.Options{})
+	result, err := retrieval.Explain(ranked, c.File, c.Tokens)
 	if err != nil {
 		return err
 	}
 	return emit(kctx, root, deps, snap, result)
-}
-
-// ContextEndpointCmd is `pan context endpoint`: the vertical slice for one
-// HTTP route, including handler resolution, lexical callees, tests, and
-// the handler file's blast radius.
-type ContextEndpointCmd struct {
-	Route          string `arg:"" optional:"" help:"Route pattern, for example \"GET /health\" or \"/health\"; omit to list routes."`
-	MaxOutputLines int    `name:"max-output-lines" default:"400" help:"Maximum route-detail text output lines; 0 is unlimited."`
-}
-
-// Validate permits an omitted route for route listing while still rejecting a
-// supplied selector made entirely of whitespace.
-func (c ContextEndpointCmd) Validate() error {
-	if err := requireNonNegative(c.MaxOutputLines, "--max-output-lines"); err != nil {
-		return err
-	}
-	if c.Route == "" {
-		return nil
-	}
-	return requireNonBlank(c.Route, "route")
-}
-
-// Run executes `pan context endpoint`.
-func (c ContextEndpointCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	if c.Route == "" {
-		snap, routes, err := deps.App.Routes(ctx, root.Repo)
-		if err != nil {
-			return err
-		}
-		return emit(kctx, root, deps, snap, routes)
-	}
-	snap, result, err := deps.App.Endpoint(ctx, root.Repo, c.Route)
-	if err != nil {
-		return err
-	}
-	return emitEndpoint(kctx, root, deps, endpointOutput{
-		snapshot: snap,
-		result:   result,
-		maxLines: c.MaxOutputLines,
-	})
-}
-
-type endpointOutput struct {
-	snapshot analyze.Snapshot
-	result   retrieval.EndpointContext
-	maxLines int
-}
-
-// emitEndpoint preserves complete JSON and caps only route-detail text after
-// rendering, matching Pan's endpoint command. Route listings stay uncapped.
-func emitEndpoint(kctx *kong.Context, root *Root, deps Deps, output endpointOutput) error {
-	if root.Format == formatJSON {
-		return emit(kctx, root, deps, output.snapshot, output.result)
-	}
-	envelope := render.NewEnvelope(commandPath(kctx), output.snapshot.Root, output.snapshot.Status, output.result, output.snapshot.Diagnostics)
-	var raw bytes.Buffer
-	if err := render.Write(&raw, "text", envelope); err != nil {
-		return err
-	}
-	_, err := deps.Out.Write([]byte(formatBoundedText(raw.String(), output.maxLines, 0).Text))
-	return err
 }
 
 // limitMatches caps find results in ranked order; top <= 0 lists all.

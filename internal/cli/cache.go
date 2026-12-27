@@ -26,7 +26,7 @@ type CacheStatusCmd struct{ cacheDir }
 
 // Run executes `pan cache status`.
 func (c CacheStatusCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	status, err := deps.App.CacheStatus(ctx, root.Repo, c.CacheDir)
+	status, err := deps.Workspace.CacheStatus(ctx, root.Repo, c.CacheDir)
 	if err != nil {
 		return err
 	}
@@ -40,7 +40,7 @@ type CacheWarmCmd struct{ cacheDir }
 
 // Run executes `pan cache warm`.
 func (c CacheWarmCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, status, err := deps.App.CacheWarm(ctx, root.Repo, c.CacheDir)
+	snap, status, err := deps.Workspace.CacheWarm(ctx, root.Repo, c.CacheDir)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ type CacheClearCmd struct{ cacheDir }
 
 // Run executes `pan cache clear`.
 func (c CacheClearCmd) Run(kctx *kong.Context, root *Root, deps Deps, _ context.Context) error {
-	result, err := deps.App.CacheClear(root.Repo, c.CacheDir)
+	result, err := deps.Workspace.CacheClear(root.Repo, c.CacheDir)
 	if err != nil {
 		return err
 	}

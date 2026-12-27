@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -10,81 +11,53 @@ import (
 	"github.com/dotcommander/pan/internal/review"
 )
 
-const (
-	evidenceIDField  = "evidence_id"
-	filesOpenedField = "files_opened"
-	reviewMSField    = "review_ms"
-	verdictField     = "verdict"
-	toolCallsField   = "tool_calls"
+// MaxRequestBytes bounds one NDJSON request line and the maximum context packet budget.
+const MaxRequestBytes = 1 << 20
+
+// OutcomeWriter records one validated feedback label when --outcomes is configured.
+type OutcomeWriter func(context.Context, eval.OutcomeRecord) error
+
+var (
+	errTargetNotFound   = errors.New("target not found")
+	errFeedbackDisabled = errors.New("feedback ledger disabled; pass --outcomes PATH")
 )
 
-type rowSelection struct {
-	ids   map[string]bool
-	focus string
-	limit int
+type QueryParams struct {
+	TargetIDs []string `json:"target_ids,omitempty"`
+	Focus     string   `json:"focus,omitempty"`
+	Limit     *int     `json:"limit,omitempty"`
 }
 
-func selectRows(doc review.Document, fields map[string]json.RawMessage) ([]review.ReadItem, error) {
-	selection, err := parseRowSelection(doc.ReadQueue, fields)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]review.ReadItem, 0, selection.limit)
-	for _, row := range doc.ReadQueue {
-		if rowSelected(row, selection) && len(result) < selection.limit {
-			result = append(result, row)
+type ContextParams struct {
+	TargetIDs   []string `json:"target_ids,omitempty"`
+	Focus       string   `json:"focus,omitempty"`
+	BudgetBytes int      `json:"budget_bytes"`
+}
+
+type FeedbackParams struct {
+	ReportID    string `json:"report_id"`
+	EvidenceID  string `json:"evidence_id"`
+	Verdict     string `json:"verdict"`
+	FilesOpened int    `json:"files_opened"`
+	ToolCalls   int    `json:"tool_calls"`
+	ReviewMS    int    `json:"review_ms"`
+}
+
+func selectRows(queue []review.ReadItem, targetIDs []string, focus string, limitPtr *int) ([]review.ReadItem, error) {
+	limit := len(queue)
+	if limitPtr != nil {
+		if *limitPtr < 1 || *limitPtr > 100 {
+			return nil, errors.New("limit must be between 1 and 100")
 		}
+		limit = *limitPtr
 	}
-	return result, nil
-}
-
-func parseRowSelection(queue []review.ReadItem, fields map[string]json.RawMessage) (rowSelection, error) {
-	ids, err := selectionIDs(fields)
-	if err != nil {
-		return rowSelection{}, err
-	}
-	focus := ""
-	if focusErr := decodeString(fields, "focus", &focus, false); focusErr != nil {
-		return rowSelection{}, focusErr
-	}
-	limit, err := selectionLimit(queue, fields)
-	if err != nil {
-		return rowSelection{}, err
-	}
-	if err := requireKnownIDs(queue, ids); err != nil {
-		return rowSelection{}, err
-	}
-	return rowSelection{ids: ids, focus: strings.ToLower(focus), limit: limit}, nil
-}
-
-func selectionIDs(fields map[string]json.RawMessage) (map[string]bool, error) {
-	var values []string
-	if raw, ok := fields["target_ids"]; ok && (bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &values) != nil) {
-		return nil, errors.New("invalid target ids")
-	}
-	ids := make(map[string]bool, len(values))
-	for _, id := range values {
+	ids := make(map[string]bool, len(targetIDs))
+	for _, id := range targetIDs {
 		if id == "" {
 			return nil, errTargetNotFound
 		}
 		ids[id] = true
 	}
-	return ids, nil
-}
-
-func selectionLimit(queue []review.ReadItem, fields map[string]json.RawMessage) (int, error) {
-	limit := len(queue)
-	raw, ok := fields["limit"]
-	if !ok {
-		return limit, nil
-	}
-	if bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &limit) != nil || limit < 1 || limit > 100 {
-		return 0, errors.New("invalid limit")
-	}
-	return limit, nil
-}
-
-func requireKnownIDs(queue []review.ReadItem, ids map[string]bool) error {
 	for id := range ids {
 		found := false
 		for _, row := range queue {
@@ -94,64 +67,65 @@ func requireKnownIDs(queue []review.ReadItem, ids map[string]bool) error {
 			}
 		}
 		if !found {
-			return errTargetNotFound
+			return nil, errTargetNotFound
 		}
+	}
+	needle := strings.ToLower(strings.TrimSpace(focus))
+	result := make([]review.ReadItem, 0, min(limit, len(queue)))
+	for _, row := range queue {
+		match := (len(ids) == 0 && needle == "") ||
+			ids[row.EvidenceID] ||
+			(needle != "" && strings.Contains(strings.ToLower(row.Path+" "+strings.Join(row.Why, " ")), needle))
+		if match {
+			result = append(result, row)
+			if len(result) == limit {
+				break
+			}
+		}
+	}
+	return result, nil
+}
+
+func decodeStrictObject(raw json.RawMessage, dst any) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return errors.New("params object required")
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
 	}
 	return nil
 }
 
-func rowSelected(row review.ReadItem, selection rowSelection) bool {
-	if len(selection.ids) == 0 && selection.focus == "" {
-		return true
+func buildFeedbackRecord(doc review.Document, p FeedbackParams) (eval.OutcomeRecord, error) {
+	if p.ReportID == "" || p.EvidenceID == "" {
+		return eval.OutcomeRecord{}, errors.New("report_id and evidence_id are required")
 	}
-	if selection.ids[row.EvidenceID] {
-		return true
-	}
-	return selection.focus != "" && strings.Contains(strings.ToLower(row.Path+" "+strings.Join(row.Why, " ")), selection.focus)
-}
-
-func contextBudget(fields map[string]json.RawMessage) (int, error) {
-	raw, ok := fields["budget_bytes"]
-	if !ok || bytes.Equal(raw, []byte("null")) {
-		return 0, errors.New("invalid context budget")
-	}
-	var budget int
-	if err := json.Unmarshal(raw, &budget); err != nil {
-		return 0, errors.New("invalid context budget")
-	}
-	if budget < 1 {
-		return 0, ErrContextBudgetTooSmall
-	}
-	if budget > MaxRequestBytes {
-		return 0, ErrContextBudgetTooLarge
-	}
-	return budget, nil
-}
-
-func feedbackRecord(doc review.Document, fields map[string]json.RawMessage) (eval.OutcomeRecord, error) {
-	var reportID, evidenceID, verdict string
-	for name, destination := range map[string]*string{reportIDField: &reportID, evidenceIDField: &evidenceID, verdictField: &verdict} {
-		if err := decodeString(fields, name, destination, true); err != nil {
-			return eval.OutcomeRecord{}, err
-		}
-	}
-	if verdict != eval.VerdictConfirmed && verdict != eval.VerdictRefuted && verdict != eval.VerdictUnknown && verdict != eval.VerdictSkipped {
+	if p.Verdict != eval.VerdictConfirmed && p.Verdict != eval.VerdictRefuted && p.Verdict != eval.VerdictUnknown && p.Verdict != eval.VerdictSkipped {
 		return eval.OutcomeRecord{}, errors.New("invalid verdict")
 	}
-	if reportID != doc.ReportID {
+	if p.FilesOpened < 0 || p.ToolCalls < 0 || p.ReviewMS < 0 {
+		return eval.OutcomeRecord{}, errors.New("feedback cost counters must not be negative")
+	}
+	if p.ReportID != doc.ReportID {
 		return eval.OutcomeRecord{}, errTargetNotFound
 	}
-	record := eval.OutcomeRecord{Schema: eval.OutcomeSchema, ReportID: reportID, EvidenceID: evidenceID, Verdict: verdict}
-	for name, destination := range map[string]*int{filesOpenedField: &record.FilesOpened, toolCallsField: &record.ToolCalls, reviewMSField: &record.ReviewMS} {
-		raw, ok := fields[name]
-		if !ok || bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, destination) != nil || *destination < 0 {
-			return eval.OutcomeRecord{}, errors.New("invalid feedback cost")
-		}
-	}
 	for _, row := range doc.ReadQueue {
-		if row.EvidenceID == evidenceID {
-			record.Rank, record.Score, record.Lane = row.Rank, row.Score, row.Lane
-			return record, nil
+		if row.EvidenceID == p.EvidenceID {
+			return eval.OutcomeRecord{
+				Schema:      eval.OutcomeSchema,
+				ReportID:    p.ReportID,
+				EvidenceID:  p.EvidenceID,
+				Lane:        row.Lane,
+				Rank:        row.Rank,
+				Score:       row.Score,
+				Verdict:     p.Verdict,
+				FilesOpened: p.FilesOpened,
+				ToolCalls:   p.ToolCalls,
+				ReviewMS:    p.ReviewMS,
+			}, nil
 		}
 	}
 	return eval.OutcomeRecord{}, errTargetNotFound

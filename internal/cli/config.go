@@ -85,5 +85,10 @@ type ConfigPrintCmd struct{}
 
 // Run executes `pan config print`.
 func (ConfigPrintCmd) Run(kctx *kong.Context, root *Root, deps Deps) error {
-	return emitResult(kctx, root, deps, displayRepo(root.Repo), deps.App.EffectiveConfig())
+	source, path := config.State()
+	return emitResult(kctx, root, deps, displayRepo(root.Repo), map[string]any{
+		"source": source,
+		"path":   path,
+		"config": deps.Workspace.Config.Normalized(),
+	})
 }

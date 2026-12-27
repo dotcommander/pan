@@ -19,7 +19,6 @@ type Counts struct{ Source, Tests int }
 // Index keeps independent lexical and syntactic projections of admitted files.
 type Index struct {
 	snapshot     analyze.Snapshot
-	ascii        map[string]Counts
 	unicode      map[string]map[string]struct{}
 	identifiers  map[string]Counts
 	declarations map[string]Counts
@@ -43,26 +42,6 @@ func New(ctx context.Context, snap analyze.Snapshot) (*Index, error) {
 			words[word] = struct{}{}
 		}
 		index.unicode[file.Path] = words
-	}
-	return index, nil
-}
-
-// NewGo builds only ASCII word multiplicities across admitted Go files.
-func NewGo(ctx context.Context, snap analyze.Snapshot) (*Index, error) {
-	index, err := newIndex(ctx, snap, true)
-	if err != nil {
-		return nil, err
-	}
-	index.ascii = map[string]Counts{}
-	for _, file := range index.snapshot.Files {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		data, _ := snap.Source(file.Path)
-		test := strings.HasSuffix(file.Path, "_test.go")
-		for _, word := range strings.FieldsFunc(string(data), func(r rune) bool { return !asciiWord(r) }) {
-			add(index.ascii, word, test)
-		}
 	}
 	return index, nil
 }
@@ -96,12 +75,6 @@ func newIndex(ctx context.Context, snap analyze.Snapshot, goOnly bool) (*Index, 
 	}
 	return index, nil
 }
-
-// HasGoFiles includes captured empty Go files.
-func (i *Index) HasGoFiles() bool { return i.goFiles > 0 }
-
-// ASCII counts ASCII word multiplicities across admitted Go files.
-func (i *Index) ASCII(name string) Counts { return i.ascii[name] }
 
 // UnicodeWords returns per-file Unicode word membership. Treat it as read-only.
 func (i *Index) UnicodeWords(path string) map[string]struct{} { return i.unicode[path] }
@@ -163,10 +136,6 @@ func add(counts map[string]Counts, name string, test bool) {
 		value.Source++
 	}
 	counts[name] = value
-}
-
-func asciiWord(r rune) bool {
-	return r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
 }
 
 // DeclaredNames includes methods and excludes interface methods and fields.

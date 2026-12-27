@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
@@ -20,7 +19,7 @@ func TestWriteReviewBriefFormatsHumanSummary(t *testing.T) {
 		"read_queue": []review.ReadItem{
 			{Rank: 1, Path: "internal/service.go", Score: 24, Lane: "prod", Why: []string{"risk:errors"}},
 		},
-		"workspace_hygiene": app.ReviewBriefHygiene{
+		"workspace_hygiene": review.BriefHygiene{
 			Counts:        scan.HygieneCounts{Tracked: 4, Untracked: 1, IgnoredSource: 2},
 			UntrackedCode: []string{"scratch.go"},
 		},

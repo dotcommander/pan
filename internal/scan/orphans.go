@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/refevidence"
@@ -29,14 +30,23 @@ type OrphanCandidate struct {
 	Confidence string `json:"confidence"`
 }
 
-// OrphanReport buckets exported symbols by inbound-reference status.
+// OrphanReport buckets candidate symbols by inbound-reference status.
 type OrphanReport struct {
 	SchemaVersion string            `json:"schema_version"`
 	Caveat        string            `json:"caveat"`
 	Exported      int               `json:"exported_symbols"`
+	Unexported    int               `json:"unexported_symbols,omitempty"`
 	ZeroRefs      []OrphanCandidate `json:"zero_refs"`
 	TestOnlyRefs  []OrphanCandidate `json:"test_only_refs"`
 	Truncations   []Truncation      `json:"truncations,omitempty"`
+}
+
+// OrphanOptions configures candidate scope, output bounds, and optional
+// semantic reference resolution.
+type OrphanOptions struct {
+	Top               int
+	IncludeUnexported bool
+	Lookup            ReferenceLookup
 }
 
 // ReferenceResult is one semantic reference lookup for an exported symbol.
@@ -86,12 +96,18 @@ const (
 // candidates. Entry points (main) are excluded. top > 0 caps the zero-ref
 // list; test-only refs are always capped at maxOrphansPerBucket.
 func Orphans(ctx context.Context, snap analyze.Snapshot, top int) (OrphanReport, error) {
-	return OrphansWithReferences(ctx, snap, top, nil)
+	return OrphansWithOptions(ctx, snap, OrphanOptions{Top: top})
 }
 
 // OrphansWithReferences prefers semantic language-server references when
 // available and falls back to the conservative lexical evidence otherwise.
 func OrphansWithReferences(ctx context.Context, snap analyze.Snapshot, top int, lookup ReferenceLookup) (OrphanReport, error) {
+	return OrphansWithOptions(ctx, snap, OrphanOptions{Top: top, Lookup: lookup})
+}
+
+// OrphansWithOptions buckets exported (and optionally unexported) symbols
+// by inbound reference status, preferring semantic lookup when available.
+func OrphansWithOptions(ctx context.Context, snap analyze.Snapshot, opts OrphanOptions) (OrphanReport, error) {
 	generated := generatedPaths(snap.Files)
 	evidence, err := refevidence.NewGoSyntax(ctx, snap)
 	if err != nil {
@@ -101,7 +117,7 @@ func OrphansWithReferences(ctx context.Context, snap analyze.Snapshot, top int, 
 		return OrphanReport{}, fmt.Errorf("scan orphans: %w", err)
 	}
 
-	candidates := orphanCandidates(snap, generated)
+	candidates, exported, unexported := orphanCandidates(snap, generated, opts.IncludeUnexported)
 	var zero, testOnly []OrphanCandidate
 	for _, candidate := range candidates {
 		occurrences, declarations := evidence.AST(candidate.Name)
@@ -112,7 +128,7 @@ func OrphansWithReferences(ctx context.Context, snap analyze.Snapshot, top int, 
 		if info := snap.Status.Snapshot; info != nil && info.Freshness == "stale" {
 			continue
 		}
-		switch classifyOrphan(ctx, lookup, candidate, entry) {
+		switch classifyOrphan(ctx, opts.Lookup, candidate, entry) {
 		case orphanZero:
 			zero = append(zero, candidate)
 		case orphanTestOnly:
@@ -124,15 +140,16 @@ func OrphansWithReferences(ctx context.Context, snap analyze.Snapshot, top int, 
 	report := OrphanReport{
 		SchemaVersion: snap.SchemaVersion,
 		Caveat:        orphanCaveat,
-		Exported:      len(candidates),
+		Exported:      exported,
+		Unexported:    unexported,
 		Truncations:   []Truncation{},
 	}
 	zero, report.Truncations = capOrphans(zero, "zero_refs", "orphan bucket cap", report.Truncations)
-	if top > 0 && len(zero) > top {
+	if opts.Top > 0 && len(zero) > opts.Top {
 		report.Truncations = append(report.Truncations, Truncation{
-			Field: "zero_refs", Shown: top, Total: len(zero), Reason: "truncated by --top",
+			Field: "zero_refs", Shown: opts.Top, Total: len(zero), Reason: "truncated by --top",
 		})
-		zero = zero[:top]
+		zero = zero[:opts.Top]
 	}
 	testOnly, report.Truncations = capOrphans(testOnly, "test_only_refs", "orphan bucket cap", report.Truncations)
 	report.ZeroRefs = zero
@@ -189,18 +206,28 @@ func capOrphans(candidates []OrphanCandidate, field, reason string, truncations 
 	return candidates[:maxOrphansPerBucket:maxOrphansPerBucket], truncations
 }
 
-// orphanCandidates selects the exported symbols eligible for orphan
-// classification: non-test, non-generated declaration sites with a known
-// line, excluding the main entry point. Results keep the snapshot's sorted
-// symbol order (file, then line), which is the deterministic report order.
-func orphanCandidates(snap analyze.Snapshot, generated map[string]bool) []OrphanCandidate {
+// orphanCandidates selects symbols eligible for orphan classification:
+// non-test, non-generated declaration sites with a known line, excluding
+// compiler/runtime entrypoints and blanks. Unexported declarations are
+// admitted only when includeUnexported is true. Results keep the snapshot's
+// sorted symbol order (file, then line), which is the deterministic report order.
+func orphanCandidates(snap analyze.Snapshot, generated map[string]bool, includeUnexported bool) ([]OrphanCandidate, int, int) {
 	var candidates []OrphanCandidate
+	exported, unexported := 0, 0
 	for _, symbol := range snap.Symbols {
-		if !symbol.Exported || symbol.Name == "main" || symbol.Location.Line <= 0 {
+		if isEntrypointOrBlank(symbol) || symbol.Location.Line <= 0 {
+			continue
+		}
+		if !symbol.Exported && !includeUnexported {
 			continue
 		}
 		if isTestPath(symbol.Location.Path) || generated[symbol.Location.Path] {
 			continue
+		}
+		if symbol.Exported {
+			exported++
+		} else {
+			unexported++
 		}
 		candidates = append(candidates, OrphanCandidate{
 			Name:       symbol.Name,
@@ -212,7 +239,22 @@ func orphanCandidates(snap analyze.Snapshot, generated map[string]bool) []Orphan
 			Confidence: analyze.ConfidenceLexical,
 		})
 	}
-	return candidates
+	return candidates, exported, unexported
+}
+
+func isEntrypointOrBlank(sym analyze.Symbol) bool {
+	switch sym.Name {
+	case "", "_", "main", "init":
+		return true
+	}
+	if sym.Kind == "function" && isTestPath(sym.Location.Path) {
+		for _, pfx := range []string{"Test", "Benchmark", "Example", "Fuzz"} {
+			if strings.HasPrefix(sym.Name, pfx) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // generatedPaths indexes the snapshot's generated-file flags by path.

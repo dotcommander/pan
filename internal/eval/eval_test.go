@@ -1,7 +1,6 @@
 package eval
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -56,41 +55,5 @@ func TestEvaluateReportsScoreSaturationAndOutcomeTotals(t *testing.T) {
 	}
 	if got.Outcomes.Confirmed != 1 || got.Outcomes.Refuted != 1 || got.ContextCost.ToolCalls != 2 {
 		t.Fatalf("result = %#v", got)
-	}
-}
-
-func TestEvaluateAcceptsValidatedSourceRunnableFixture(t *testing.T) {
-	t.Parallel()
-	fixture := filepath.Join("testdata", "slither_runnable_eval")
-	got, err := Evaluate(t.Context(), filepath.Join(fixture, "outcomes.jsonl"), []string{filepath.Join(fixture, "report.json")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Schema != Schema || got.Reports != 1 || got.Rows != 1 || got.Outcomes.Confirmed != 1 {
-		t.Fatalf("result = %#v", got)
-	}
-	if got.ContextCost != (ContextCost{FilesOpened: 1, ToolCalls: 2, ReviewMS: 3}) {
-		t.Fatalf("context cost = %#v", got.ContextCost)
-	}
-	if got.Calibration.Labeled != 1 || got.Calibration.Found != 1 || got.Calibration.ConfirmedInTopK != 1 || got.Calibration.DistinctScoresInTopK != 1 || got.Calibration.TopKSlots != 1 {
-		t.Fatalf("calibration = %#v", got.Calibration)
-	}
-}
-
-func TestEvaluateRejectsInvalidSourceProvenance(t *testing.T) {
-	t.Parallel()
-	fixture := filepath.Join("testdata", "slither_runnable_eval")
-	report, err := os.ReadFile(filepath.Join(fixture, "report.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report = bytes.Replace(report, []byte(`"deterministic":4`), []byte(`"deterministic":3`), 1)
-	root := t.TempDir()
-	reportPath := filepath.Join(root, "report.json")
-	if err := os.WriteFile(reportPath, report, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Evaluate(t.Context(), filepath.Join(fixture, "outcomes.jsonl"), []string{reportPath}); err == nil {
-		t.Fatal("invalid source provenance accepted")
 	}
 }

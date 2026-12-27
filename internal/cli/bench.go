@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/alecthomas/kong"
+	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/bench"
-	"github.com/dotcommander/pan/internal/cache"
 )
 
 // BenchCmd groups deterministic benchmark harnesses.
@@ -46,7 +46,7 @@ func (c BenchRetrievalCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx co
 	}
 	work := c.Work
 	if work == "" {
-		base, err := cache.DefaultDir()
+		base, err := analyze.DefaultCacheDir()
 		if err != nil {
 			return err
 		}
@@ -67,7 +67,7 @@ func (c BenchRetrievalCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx co
 	if _, err := os.Stat(dataset); err != nil {
 		return fmt.Errorf("dataset: %w", err)
 	}
-	report, err := deps.App.BenchRetrieval(ctx, bench.RunOptions{
+	report, err := bench.Run(ctx, deps.Workspace, bench.RunOptions{
 		Dataset:     dataset,
 		Mirrors:     mirrors,
 		Work:        absolute,

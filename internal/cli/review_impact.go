@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/alecthomas/kong"
+	"github.com/dotcommander/pan/internal/review"
 )
 
 // ReviewImpactCmd reports downstream evidence for one proposed Go interface change.
@@ -14,7 +15,7 @@ type ReviewImpactCmd struct {
 }
 
 func (c ReviewImpactCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snapshot, result, err := deps.App.ReviewChangeImpact(ctx, root.Repo, c.Base, c.Interface, c.Consumers)
+	snapshot, result, err := review.ReviewInterfaceImpact(ctx, deps.Workspace, root.Repo, c.Base, c.Interface, c.Consumers)
 	if err != nil {
 		return err
 	}

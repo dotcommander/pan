@@ -22,16 +22,6 @@ func TestIndependentReferenceProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ascii, err := NewGo(context.Background(), snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := ascii.ASCII("shared"); got != (Counts{Source: 4, Tests: 1}) {
-		t.Fatalf("ASCII = %+v", got)
-	}
-	if index.ascii != nil || ascii.unicode != nil {
-		t.Fatal("text projections constructed unrelated maps")
-	}
 	if _, ok := index.UnicodeWords("unicode.py")["café"]; !ok {
 		t.Fatal("missing Unicode word")
 	}
@@ -42,7 +32,7 @@ func TestIndependentReferenceProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if index.ascii != nil || index.unicode != nil {
+	if index.unicode != nil {
 		t.Fatal("AST projection tokenized source text")
 	}
 	if err := index.IndexGo(context.Background()); err != nil {
@@ -61,20 +51,20 @@ func TestIndependentReferenceProjections(t *testing.T) {
 func TestReferenceCaptureBoundaries(t *testing.T) {
 	t.Parallel()
 	snap := analyze.Snapshot{Files: []analyze.File{{Path: "empty.go", Language: analyze.LanguageGo}}, Captured: map[string][]byte{"empty.go": {}, "unadmitted.go": []byte("Hidden")}}
-	index, err := NewGo(context.Background(), snap)
+	index, err := NewGoSyntax(context.Background(), snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !index.HasGoFiles() || index.ASCII("Hidden") != (Counts{}) {
+	if index.goFiles != 1 {
 		t.Fatal("empty or filtered capture changed eligibility")
 	}
 	delete(snap.Captured, "empty.go")
-	if _, err := NewGo(context.Background(), snap); err == nil {
+	if _, err := NewGoSyntax(context.Background(), snap); err == nil {
 		t.Fatal("missing capture succeeded")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := NewGo(ctx, snap); err == nil {
+	if _, err := NewGoSyntax(ctx, snap); err == nil {
 		t.Fatal("cancellation ignored")
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const (
@@ -78,11 +78,11 @@ func hasNearbyTest(rel string, text string, files map[string]bool, goTestDirs ma
 	}
 }
 
-func addProductionTestGap(rel string, lines []sourceLine, class fileclass.Class, docOnly bool, table riskTable, risk *FileRisk, add func(int, string, string)) {
+func addProductionTestGap(rel string, lines []sourceLine, class sys.FileClass, docOnly bool, table riskTable, risk *FileRisk, add func(int, string, string)) {
 	if table.files == nil || docOnly || len(lines) < testGapMinLines {
 		return
 	}
-	if class != fileclass.Production || isTestPath(rel) || !isArchitectureExt(rel) {
+	if class != sys.ClassProduction || isTestPath(rel) || !isArchitectureExt(rel) {
 		return
 	}
 	text := linesText(lines)

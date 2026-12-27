@@ -125,8 +125,10 @@ func writeRootHelp(w io.Writer, style terminalStyle) error {
 	b.WriteString("  review     Build evidence-backed review packets and reports\n")
 	b.WriteString("  bench      Score retrieval against issue-to-file datasets\n")
 	b.WriteString("  scan doctor  Check whether Pan can fully understand this repository\n\n")
-	b.WriteString(style.paint(ansiBold, "Improve") + "\n")
-	b.WriteString("  improve    Recommend and validate guarded improvements\n\n")
+	b.WriteString(style.paint(ansiBold, "Protocol & State") + "\n")
+	b.WriteString("  lsp        Query language servers directly\n")
+	b.WriteString("  agent      Serve JSON-RPC 2.0 NDJSON over stdio\n")
+	b.WriteString("  cache      Manage incremental analysis cache\n\n")
 	b.WriteString(style.paint(ansiDim, "Run `pan` for a repository dashboard, `pan commands` for every command, or `pan <command> --help` for details.") + "\n")
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -222,7 +224,7 @@ func writeRisks(w io.Writer, snap analyze.Snapshot, report scan.RiskReport, deta
 		fmt.Fprintf(&b, "  Limits: %s\n", strings.Join(report.Analysis.Limits, ", "))
 	}
 	fmt.Fprintf(&b, "  %s\n", s.paint(ansiDim, analysisSummary(snap)))
-	b.WriteString("  → pan review risks\n")
+	b.WriteString("  → pan scan risks\n")
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -246,9 +248,6 @@ func writeDoctor(w io.Writer, snap analyze.Snapshot, report scan.DoctorReport) e
 			location = fmt.Sprintf(" %s:%d", diagnostic.Location.Path, diagnostic.Location.Line)
 		}
 		fmt.Fprintf(&b, "  Diagnostic [%s]%s %s\n", diagnostic.Level, location, diagnostic.Message)
-	}
-	if report.Provider != nil {
-		fmt.Fprintf(&b, "  Provider   %s\n", report.Provider.Status)
 	}
 	if len(report.Warnings) > 0 {
 		b.WriteString("\n" + s.paint(ansiBold+ansiAmber, "  ATTENTION") + "\n")

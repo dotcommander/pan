@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/lsp"
 )
@@ -61,7 +61,7 @@ func TestLSPCommandsResolveFilesWithinSelectedRepository(t *testing.T) {
 				if form == "absolute" {
 					file = path
 				}
-				args := []string{"--repo", root, "--standalone", "--format", "json", "context", "lsp", command, file}
+				args := []string{"--repo", root, "--standalone", "--format", "json", "lsp", command, file}
 				line, column := 0, 0
 				if command != "symbols" {
 					line, column = 1, 5
@@ -72,7 +72,7 @@ func TestLSPCommandsResolveFilesWithinSelectedRepository(t *testing.T) {
 					}
 				}
 				var out bytes.Buffer
-				deps := Deps{App: app.New(app.Deps{Config: config.Default()}), Out: &out, Err: io.Discard}
+				deps := Deps{Workspace: analyze.Workspace{Config: config.Default()}, Out: &out, Err: io.Discard}
 				if err := Run(context.Background(), args, deps); err != nil {
 					t.Fatal(err)
 				}
@@ -105,10 +105,10 @@ func TestLSPCommandsPreserveHomeExpansion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := parser.Parse([]string{"--repo", t.TempDir(), "context", "lsp", "def", "~/sample.go", "0", "0"}); err != nil {
+	if _, err := parser.Parse([]string{"--repo", t.TempDir(), "lsp", "def", "~/sample.go", "0", "0"}); err != nil {
 		t.Fatal(err)
 	}
-	opts, err := root.Context.Lsp.Def.options(root.Repo, lsp.CapabilityDef)
+	opts, err := root.Lsp.Def.options(root.Repo, lsp.CapabilityDef)
 	if err != nil {
 		t.Fatal(err)
 	}

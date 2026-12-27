@@ -32,7 +32,6 @@ func (r OutgoingGitRules) Normalized() OutgoingGitRules {
 func (c Config) validateProcessLimits() error {
 	values := map[string]int64{
 		"lsp.max_frame_bytes": int64(c.Lsp.MaxFrameBytes), "lsp.max_header_line_bytes": int64(c.Lsp.MaxHeaderLineBytes), "lsp.max_header_bytes": int64(c.Lsp.MaxHeaderBytes), "lsp.max_headers": int64(c.Lsp.MaxHeaders),
-		"improve.max_stdout_bytes": int64(c.Improve.MaxStdoutBytes), "improve.max_stderr_bytes": int64(c.Improve.MaxStderrBytes),
 		"outgoing_git.timeout": int64(c.OutgoingGit.Timeout), "outgoing_git.max_log_bytes": int64(c.OutgoingGit.MaxLogBytes), "outgoing_git.max_header_bytes": int64(c.OutgoingGit.MaxHeaderBytes), "outgoing_git.max_stderr_bytes": int64(c.OutgoingGit.MaxStderrBytes),
 	}
 	keys := make([]string, 0, len(values))

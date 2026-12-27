@@ -29,7 +29,8 @@ type ContextLspStatusCmd struct{}
 
 // Run executes `pan context lsp status`.
 func (ContextLspStatusCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	report, err := deps.App.LspStatus(ctx, root.Repo)
+	cfg := deps.Workspace.SourceConfig(ctx, root.Repo)
+	report, err := lsp.NewService(cfg.Lsp, cfg.Exclude).Status(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,8 @@ type ContextLspSymbolsCmd struct {
 
 // runLspQuery executes one capability query and emits its typed result.
 func runLspQuery(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, opts lsp.QueryRequest) error {
-	result, err := deps.App.LspQuery(ctx, root.Repo, opts)
+	cfg := deps.Workspace.SourceConfig(ctx, root.Repo)
+	result, err := lsp.NewService(cfg.Lsp, cfg.Exclude).Query(ctx, root.Repo, opts)
 	if err != nil {
 		return err
 	}

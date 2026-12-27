@@ -11,19 +11,54 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
-	"github.com/dotcommander/pan/internal/atomicfile"
 	"github.com/dotcommander/pan/internal/eval"
 	"github.com/dotcommander/pan/internal/review"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
-// ReviewReportCmd is `pan review report`: the composed deterministic audit
-// report over every scan packet, plus a merged read queue ranking where to
-// start reading. By default the report rides the standard versioned
-// envelope; --markdown and --json select a bare report body for humans and
-// machines, --cull appends the deterministic cull ledger, and --output
-// routes the body to a file.
-// Preview emits the standalone deterministic selection document.
+// ReviewCmd groups structured audit packets and reports.
+type ReviewCmd struct {
+	Brief   ReviewBriefCmd   `cmd:"" help:"Bounded audit first-read brief."`
+	Report  ReviewReportCmd  `cmd:"" help:"Full audit report."`
+	Trace   ReviewTraceCmd   `cmd:"" help:"Trace callers, tests, and optional HTTP consumers before changing a Go function."`
+	HTTP    ReviewHTTPCmd    `cmd:"" help:"Review changed backend routes and affected calls across selected JS/TS roots."`
+	Impact  ReviewImpactCmd  `cmd:"" help:"Review downstream impact of a Go interface change."`
+	Eval    ReviewEvalCmd    `cmd:"" help:"Evaluate an outcome ledger against report documents."`
+	Receipt ReviewReceiptCmd `cmd:"" help:"Validate a host-agent execution receipt against a selection document."`
+}
+
+// ReviewBriefCmd is `pan review brief`.
+type ReviewBriefCmd struct {
+	AuditScope
+	IncludePath        []string `name:"include-path" help:"Admit an exact repository-relative file (repeatable)."`
+	HistoryWindow      int      `name:"history-window" help:"Include bounded Git history from this many commits; 0 omits it."`
+	RefactorSignatures bool     `name:"refactor-signatures" help:"Include exact duplicate Go function-body signatures."`
+}
+
+func (c ReviewBriefCmd) Validate() error {
+	o := c.Options()
+	o.IncludePaths = c.IncludePath
+	o.HistoryWindow = c.HistoryWindow
+	o.RefactorSignatures = c.RefactorSignatures
+	return o.Validate()
+}
+
+func (c ReviewBriefCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	o := c.Options()
+	o.IncludePaths = c.IncludePath
+	o.HistoryWindow = c.HistoryWindow
+	o.RefactorSignatures = c.RefactorSignatures
+	snap, result, err := review.BuildReviewBrief(ctx, deps.Workspace, root.Repo, o)
+	if err != nil {
+		return err
+	}
+	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
+		return writeReviewBrief(deps.Out, snap, result)
+	}
+	return emit(kctx, root, deps, snap, result)
+}
+
+// ReviewReportCmd is `pan review report`.
 type ReviewReportCmd struct {
 	Top       int      `name:"top" default:"25" help:"Maximum read-queue entries; 0 lists all (bounded at 100)."`
 	MaxBytes  int64    `name:"max-bytes" default:"1048576" help:"Maximum bytes read from each report source file."`
@@ -34,15 +69,8 @@ type ReviewReportCmd struct {
 	Exclude   []string `name:"exclude" sep:"," help:"Path glob to exclude; repeat or comma-separate."`
 	Inventory string   `name:"inventory" help:"Canonical review lane to retain."`
 	WhyTop    int      `name:"why-top" help:"Include rationale for this many selected rows."`
-	Model     string   `name:"model" help:"Optional OpenAI-compatible model for report scoring."`
-	BaseURL   string   `name:"base-url" help:"OpenAI-compatible provider base URL for --model."`
-	APIKeyEnv string   `name:"api-key-env" help:"Environment variable holding the provider API key."`
-	Local     bool     `name:"local" help:"Use the documented loopback model profile."`
-	Jev       bool     `name:"jev" help:"Use the Jev typed-verdict rubric scorer."`
-	NoCache   bool     `name:"no-cache" help:"Bypass the bounded persisted model score cache."`
-	CacheDir  string   `name:"cache-dir" type:"path" help:"Directory for persisted model score cache."`
 	Markdown  bool     `name:"markdown" help:"Emit the report body as Markdown instead of the envelope."`
-	JSON      bool     `name:"json" help:"Emit the bare pan.review-report/v1 or v2 document instead of the envelope."`
+	JSON      bool     `name:"json" help:"Emit the bare pan.review-report/v1 document instead of the envelope."`
 	Summary   bool     `name:"summary" help:"Emit the compact summary format."`
 	Cull      bool     `name:"cull" help:"Append the deterministic cull ledger separating production rows from test, docs, generated, and low-signal lanes."`
 	Output    string   `name:"output" short:"o" aliases:"out" default:"-" help:"Write the report body to this path; - writes stdout."`
@@ -67,9 +95,6 @@ func (c ReviewReportCmd) Validate() error {
 	case c.MaxBytes <= 0:
 		return errors.New("--max-bytes must be positive")
 	}
-	if _, err := (review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, Jev: c.Jev, Top: c.Top, NoCache: c.NoCache, CacheDir: c.CacheDir}).Resolve(); err != nil {
-		return err
-	}
 	if err := (review.Options{Top: c.Top, Focus: c.Focus, Include: c.Include, Exclude: c.Exclude, Inventory: c.Inventory, WhyTop: c.WhyTop}).Validate(); err != nil {
 		return err
 	}
@@ -85,14 +110,7 @@ func (c ReviewReportCmd) previewConflicts() []string {
 		name    string
 		enabled bool
 	}{
-		{"--model", c.Model != ""},
-		{"--local", c.Local},
-		{"--jev", c.Jev},
-		{"--base-url", c.BaseURL != ""},
-		{"--api-key-env", c.APIKeyEnv != ""},
-		{"--no-cache", c.NoCache},
-		{"--cache-dir", c.CacheDir != ""},
-		{flagMarkdown, c.Markdown},
+		{"--markdown", c.Markdown},
 		{"--json", c.JSON},
 		{"--summary", c.Summary},
 		{"--cull", c.Cull},
@@ -110,20 +128,19 @@ func (c ReviewReportCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx cont
 	if c.Preview {
 		return c.runPreview(root, deps, ctx)
 	}
-	snap, report, err := deps.App.ReviewReportWithOptions(ctx, root.Repo, c.options())
+	snap, report, err := review.BuildReport(ctx, deps.Workspace, root.Repo, c.options())
 	if err != nil {
 		return err
 	}
 	return c.writeReport(kctx, root, deps, snap, report)
 }
 
-func (c ReviewReportCmd) options() app.ReviewOptions {
-	return app.ReviewOptions{
+func (c ReviewReportCmd) options() review.ReportOptions {
+	return review.ReportOptions{
 		Review:   review.Options{Top: c.Top, Focus: c.Focus, Include: c.Include, Exclude: c.Exclude, Inventory: c.Inventory, WhyTop: c.WhyTop},
 		Days:     c.Days,
 		MaxBytes: c.MaxBytes,
 		Patterns: c.Patterns,
-		Model:    review.ModelOptions{Model: c.Model, BaseURL: c.BaseURL, APIKeyEnv: c.APIKeyEnv, Local: c.Local, Jev: c.Jev, Top: c.Top, NoCache: c.NoCache, CacheDir: c.CacheDir},
 	}
 }
 
@@ -131,9 +148,7 @@ func (c ReviewReportCmd) runPreview(root *Root, deps Deps, ctx context.Context) 
 	if root.Artifact != "" {
 		return errors.New("--preview cannot be combined with --artifact")
 	}
-	options := c.options()
-	options.Model = review.ModelOptions{}
-	_, document, err := deps.App.ReviewSelectionDocument(ctx, root.Repo, options)
+	_, document, err := review.BuildSelectionDocument(ctx, deps.Workspace, root.Repo, c.options())
 	if err != nil {
 		return err
 	}
@@ -192,7 +207,7 @@ func (c ReviewReportCmd) reportBody(root string, report review.Report) ([]byte, 
 
 // writeFileBody writes one report body to path with conservative permissions.
 func writeFileBody(path string, body []byte) error {
-	return atomicfile.Write(path, body, 0o600)
+	return sys.Write(path, body, 0o600)
 }
 
 // ReviewEvalCmd is `pan review eval`: evaluate explicit local outcome

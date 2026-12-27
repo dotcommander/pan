@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/cli"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/retrieval"
@@ -27,8 +26,8 @@ func main() {
 
 func run(ctx context.Context) error {
 	root := filepath.Join(fixture, "corpus")
-	service := app.New(app.Deps{Config: config.Default(), SnapshotSource: "live"})
-	snap, err := service.Snapshot(ctx, root)
+	ws := analyze.Workspace{Config: config.Default(), LiveOnly: true}
+	snap, err := ws.Snapshot(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -53,7 +52,7 @@ func run(ctx context.Context) error {
 		return closeErr
 	}
 	args := []string{"--repo", root, "--format", "json", "context", "eval", "--cases", f.Name()}
-	return cli.Run(ctx, args, cli.Deps{App: service, Out: os.Stdout})
+	return cli.Run(ctx, args, cli.Deps{Workspace: ws, Out: os.Stdout})
 }
 
 func verifyCorpus(snap analyze.Snapshot) error {

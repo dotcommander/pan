@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/eval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
 )
@@ -212,5 +213,57 @@ func TestRunServeTerminatesOnContextCancellationDuringRequest(t *testing.T) {
 	}
 	if !strings.Contains(lines[0], `"req1"`) || !strings.Contains(lines[0], `"code":-32000`) {
 		t.Fatalf("unexpected response line: %s", lines[0])
+	}
+}
+
+type sessionServeBackend struct {
+	serveTestBackend
+	verified int
+}
+
+func (b *sessionServeBackend) AgentContext(_ context.Context, doc review.Document, rows []review.ReadItem, budget int) (ContextPacket, error) {
+	return ContextPacket{Schema: ContextSchema, ReportID: doc.ReportID, BudgetBytes: budget, Targets: make([]ContextTarget, len(rows))}, nil
+}
+
+func (b *sessionServeBackend) AgentVerify(context.Context, review.Document) error {
+	b.verified++
+	return nil
+}
+
+func TestRunServeReviewQueryContextAndFeedback(t *testing.T) {
+	t.Parallel()
+	backend := &sessionServeBackend{}
+	var recorded []eval.OutcomeRecord
+	writer := func(_ context.Context, r eval.OutcomeRecord) error {
+		recorded = append(recorded, r)
+		return nil
+	}
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"review/query","params":{"limit":1}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"review/context","params":{"target_ids":["ev-1"],"budget_bytes":4096}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"review/feedback","params":{"report_id":"report-1","evidence_id":"ev-1","verdict":"confirmed","files_opened":1,"tool_calls":2,"review_ms":3}}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := RunServeWithOptions(context.Background(), bufio.NewReader(strings.NewReader(input)), &out, backend, writer, 0); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %q", out.String())
+	}
+	if !strings.Contains(lines[0], `"count":1`) || !strings.Contains(lines[1], `"budget_bytes":4096`) || !strings.Contains(lines[2], `"recorded":true`) {
+		t.Fatalf("unexpected responses: %s", out.String())
+	}
+	if backend.verified != 2 || len(recorded) != 1 || recorded[0].Verdict != eval.VerdictConfirmed {
+		t.Fatalf("verified=%d recorded=%+v", backend.verified, recorded)
+	}
+
+	var disabledOut bytes.Buffer
+	disabledInput := `{"jsonrpc":"2.0","id":4,"method":"review/feedback","params":{"report_id":"report-1","evidence_id":"ev-1","verdict":"confirmed"}}` + "\n"
+	if err := RunServe(context.Background(), bufio.NewReader(strings.NewReader(disabledInput)), &disabledOut, backend); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(disabledOut.String(), `"code":-32000`) || !strings.Contains(disabledOut.String(), "feedback ledger disabled") {
+		t.Fatalf("expected disabled feedback error, got %s", disabledOut.String())
 	}
 }

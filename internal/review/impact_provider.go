@@ -14,9 +14,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/gitexec"
-	"github.com/dotcommander/pan/internal/ownedprocess"
-	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const impactBlobLimit = 1 << 20
@@ -139,7 +137,7 @@ func impactModule(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", fmt.Errorf("module source unavailable")
 	}
-	module := repo.ModulePathBytes(data)
+	module := sys.ModulePathBytes(data)
 	if module == "" {
 		return "", fmt.Errorf("module declaration unavailable")
 	}
@@ -148,7 +146,7 @@ func impactModule(data []byte) (string, error) {
 
 // impactGit bounds stdout while retaining context cancellation and local-only reads.
 func impactGit(ctx context.Context, root string, limit int64, args ...string) ([]byte, error) {
-	result, err := gitexec.Run(ctx, gitexec.Command(root, args...), ownedprocess.Limits{StdoutBytes: int(limit)})
+	result, err := sys.RunGit(ctx, sys.GitCommand(root, args...), sys.Limits{StdoutBytes: int(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("local Git %s failed: %w", args[0], err)
 	}

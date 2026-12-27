@@ -3,6 +3,8 @@ package review
 import (
 	"path"
 	"strings"
+
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // CullLedgerSchema is stamped on every cull ledger.
@@ -229,37 +231,16 @@ func isSingleSignalLexical(reasons []string) bool {
 }
 
 func isGeneratedPath(lower string) bool {
-	return strings.Contains(lower, "/generated/") ||
-		strings.Contains(lower, ".gen.") ||
-		strings.Contains(lower, ".generated.") ||
-		strings.HasSuffix(lower, ".pb.go") ||
-		strings.HasSuffix(lower, ".min.js") ||
-		strings.HasSuffix(lower, ".bundle.js")
+	return sys.ClassifyFile(lower, "", false) == sys.ClassGenerated
 }
 
 func isCullTestPath(lower string) bool {
-	return strings.Contains(lower, "/test/") ||
-		strings.Contains(lower, "/tests/") ||
-		strings.Contains(lower, "/testdata/") ||
-		strings.Contains(lower, "/fixtures/") ||
-		strings.HasPrefix(lower, "test/") ||
-		strings.HasPrefix(lower, "tests/") ||
-		strings.HasPrefix(lower, "testdata/") ||
-		strings.HasPrefix(lower, "fixtures/") ||
-		strings.HasSuffix(lower, "_test.go") ||
-		strings.HasSuffix(lower, ".test.ts") ||
-		strings.HasSuffix(lower, ".test.tsx") ||
-		strings.HasSuffix(lower, ".test.js") ||
-		strings.HasSuffix(lower, ".test.jsx") ||
-		strings.HasSuffix(lower, ".spec.ts") ||
-		strings.HasSuffix(lower, ".spec.tsx") ||
-		strings.HasSuffix(lower, ".spec.js") ||
-		strings.HasSuffix(lower, ".spec.jsx")
+	class := sys.ClassifyFile(lower, "", false)
+	return class == sys.ClassTest || class == sys.ClassFixture
 }
 
 func isDocsPath(lower string) bool {
-	return strings.HasPrefix(lower, "docs/") ||
-		strings.HasPrefix(lower, "doc/") ||
+	return sys.ClassifyFile(lower, "", false) == sys.ClassDocs ||
 		strings.HasSuffix(lower, ".md") ||
 		strings.HasSuffix(lower, ".mdx") ||
 		strings.HasSuffix(lower, ".rst")

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/pathmatch"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const (
@@ -180,10 +180,10 @@ func ApplyOptionsWithSelection(report Report, options Options) (SelectionResult,
 }
 
 func selectionReason(item ReadItem, options Options, focus *regexp.Regexp) SelectionReason {
-	if len(options.Include) > 0 && !pathmatch.MatchAny(options.Include, item.Path) {
+	if len(options.Include) > 0 && !sys.MatchAnyGlob(options.Include, item.Path) {
 		return ReasonIncludeMismatch
 	}
-	if pathmatch.MatchAny(options.Exclude, item.Path) {
+	if sys.MatchAnyGlob(options.Exclude, item.Path) {
 		return ReasonExcludeMatch
 	}
 	if options.Inventory != "" && !hasInventoryLane(item, options.Inventory) {

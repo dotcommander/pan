@@ -4,6 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/dotcommander/pan/internal/review"
 )
 
 // Schema is stamped on every evaluation result document.
@@ -135,7 +140,7 @@ func applyOutcomeRecord(result *Result, totals *calibrationTotals, reports map[s
 	if !ok {
 		return addUnmatchedOutcome(result, totals, record)
 	}
-	if doc.OutcomeSchema != record.Schema {
+	if record.Schema != OutcomeSchema {
 		return errors.New("outcome schema does not match report schema")
 	}
 	var row *evalRow
@@ -200,4 +205,41 @@ func ratio(numerator, denominator int) float64 {
 		return 0
 	}
 	return float64(numerator) / float64(denominator)
+}
+
+type evalReport struct {
+	ID   string
+	Rows []evalRow
+}
+
+type evalRow struct {
+	EvidenceID string
+	Score      int
+	Lane       string
+	Rank       int
+}
+
+func readEvalReport(path string) (evalReport, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return evalReport{}, fmt.Errorf("open report %s: %w", filepath.Base(path), err)
+	}
+	defer func() { _ = file.Close() }()
+	const maxReportBytes = 4 << 20
+	data, err := io.ReadAll(io.LimitReader(file, maxReportBytes+1))
+	if err != nil {
+		return evalReport{}, fmt.Errorf("read report %s: %w", filepath.Base(path), err)
+	}
+	if len(data) > maxReportBytes {
+		return evalReport{}, fmt.Errorf("report %s exceeds %d bytes", filepath.Base(path), maxReportBytes)
+	}
+	doc, err := review.ParseDocument(data)
+	if err != nil {
+		return evalReport{}, fmt.Errorf("invalid report %s: %w", filepath.Base(path), err)
+	}
+	rows := make([]evalRow, len(doc.ReadQueue))
+	for i, row := range doc.ReadQueue {
+		rows[i] = evalRow{EvidenceID: row.EvidenceID, Score: row.Score, Lane: row.Lane, Rank: row.Rank}
+	}
+	return evalReport{ID: doc.ReportID, Rows: rows}, nil
 }

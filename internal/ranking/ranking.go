@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // Confidence tiers for score components, in canonical display order.
@@ -79,12 +79,12 @@ type RankedFile struct {
 	DependsOn   int    // internal packages this file's package imports
 	DetailLevel int    // assigned by AssignBudget
 	TestFile    bool
-	Tested      bool            // package directory has at least one test file
-	IntentHits  int             // intent terms matched in path or symbol names
-	Consumed    bool            // listed in Options.Consumed
-	Class       fileclass.Class `json:"class"`
-	CallerCount int             `json:"caller_count,omitempty"`
-	Confidence  string          `json:"confidence,omitempty"`
+	Tested      bool          // package directory has at least one test file
+	IntentHits  int           // intent terms matched in path or symbol names
+	Consumed    bool          // listed in Options.Consumed
+	Class       sys.FileClass `json:"class"`
+	CallerCount int           `json:"caller_count,omitempty"`
+	Confidence  string        `json:"confidence,omitempty"`
 }
 
 // Options shapes one ranking pass.
@@ -134,7 +134,7 @@ func RankWithStats(snap analyze.Snapshot, modulePath string, opts Options) ([]Ra
 			Imports:    g.imports,
 			TestFile:   strings.HasSuffix(f.Path, "_test.go"),
 			Components: make(map[string]int),
-			Class:      fileclass.Classify(f.Path, f.Language, f.Generated),
+			Class:      sys.ClassifyFile(f.Path, f.Language, f.Generated),
 			Confidence: analyze.ConfidenceConfirmed,
 		}
 		if len(g.symbols) > 0 {
@@ -489,19 +489,19 @@ func applyClassSignals(ranked []RankedFile, includeTests bool) {
 		rf := &ranked[i]
 		demote := 0
 		switch rf.Class {
-		case fileclass.Example:
+		case sys.ClassExample:
 			demote += classDemoteExample
-		case fileclass.Vendor:
+		case sys.ClassVendor:
 			demote += classDemoteVendor
-		case fileclass.Generated:
+		case sys.ClassGenerated:
 			demote += classDemoteGenerate
-		case fileclass.Docs:
+		case sys.ClassDocs:
 			demote += classDemoteDocs
-		case fileclass.Test:
+		case sys.ClassTest:
 			if !includeTests && !rf.TestFile {
 				demote += classDemoteTest
 			}
-		case fileclass.Fixture, fileclass.Data, fileclass.Production, fileclass.Unknown:
+		case sys.ClassFixture, sys.ClassData, sys.ClassProduction, sys.ClassUnknown:
 			// no class-based demotion for these roles
 		}
 		if hasCompatSegment(rf.Path) {

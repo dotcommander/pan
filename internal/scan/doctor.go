@@ -9,8 +9,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/config"
-	"github.com/dotcommander/pan/internal/gitexec"
-	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // DoctorSchema is stamped on every doctor report.
@@ -31,13 +30,12 @@ const (
 // source, git availability, and bounded snapshot health. It performs local
 // checks only and never contacts a provider or mutates the repository.
 type DoctorReport struct {
-	Schema   string          `json:"schema"`
-	Status   string          `json:"status"` // ok | degraded
-	Config   DoctorConfig    `json:"config"`
-	Git      DoctorGit       `json:"git"`
-	Analysis DoctorHealth    `json:"analysis"`
-	Warnings []string        `json:"warnings"`
-	Provider *ProviderHealth `json:"provider,omitempty"`
+	Schema   string       `json:"schema"`
+	Status   string       `json:"status"` // ok | degraded
+	Config   DoctorConfig `json:"config"`
+	Git      DoctorGit    `json:"git"`
+	Analysis DoctorHealth `json:"analysis"`
+	Warnings []string     `json:"warnings"`
 }
 
 // DoctorConfig reports where the effective configuration came from.
@@ -131,7 +129,7 @@ func countNonInfoDiagnostics(diags []analyze.Diagnostic) int {
 func gitAvailable(ctx context.Context, root string) bool {
 	probeCtx, cancel := context.WithTimeout(ctx, doctorGitTimeout)
 	defer cancel()
-	result, err := gitexec.Run(probeCtx, gitexec.Command(root, "rev-parse", "--is-inside-work-tree"), ownedprocess.Limits{StdoutBytes: 4096, StderrBytes: 4096})
+	result, err := sys.RunGit(probeCtx, sys.GitCommand(root, "rev-parse", "--is-inside-work-tree"), sys.Limits{StdoutBytes: 4096, StderrBytes: 4096})
 	return err == nil && strings.TrimSpace(string(result.Stdout)) == "true"
 }
 

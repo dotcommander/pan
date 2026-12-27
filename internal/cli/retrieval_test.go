@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/cli"
 	"github.com/dotcommander/pan/internal/config"
 )
@@ -206,7 +206,7 @@ func TestContextFindExplainReportsPartialNoMatch(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	cfg := config.Config{MaxFiles: 100, MaxFileBytes: 1024, MaxTotalBytes: 4096, MaxNodes: 1, OutputBudget: 1024, CommandTimeout: time.Second}
-	deps := cli.Deps{App: app.New(app.Deps{Config: cfg}), Out: &out}
+	deps := cli.Deps{Workspace: analyze.Workspace{Config: cfg}, Out: &out}
 	err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "json", "context", "find", "not-present", "--explain"}, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -282,9 +282,9 @@ func TestContextExplainTinyBudgetReportsOmission(t *testing.T) {
 	}
 }
 
-func TestContextEndpointResolvesRoute(t *testing.T) {
+func TestFlowEndpointResolvesRoute(t *testing.T) {
 	t.Parallel()
-	got := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "json", "context", "endpoint", "/health"})
+	got := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "json", "flow", "endpoint", "/health"})
 	for _, want := range []string{
 		`"method": "GET"`,
 		`"pattern": "/health"`,
@@ -295,39 +295,6 @@ func TestContextEndpointResolvesRoute(t *testing.T) {
 		if !bytes.Contains([]byte(got), []byte(want)) {
 			t.Fatalf("endpoint output missing %q:\n%s", want, got)
 		}
-	}
-}
-
-func TestContextEndpointListsRoutesWhenRouteIsOmitted(t *testing.T) {
-	t.Parallel()
-	got := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "json", "context", "endpoint"})
-	for _, want := range []string{`"method": "GET"`, `"pattern": "/health"`, `"handler": "healthHandler"`} {
-		if !bytes.Contains([]byte(got), []byte(want)) {
-			t.Fatalf("route listing missing %q:\n%s", want, got)
-		}
-	}
-}
-
-func TestContextEndpointBoundsOnlyRouteText(t *testing.T) {
-	t.Parallel()
-	limited := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "text", "context", "endpoint", "/health", "--max-output-lines", "2"})
-	if !strings.Contains(limited, "[Output truncated: showing 2 of ") {
-		t.Fatalf("bounded endpoint text missing truncation notice:\n%s", limited)
-	}
-
-	unlimited := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "text", "context", "endpoint", "/health", "--max-output-lines", "0"})
-	if strings.Contains(unlimited, "[Output truncated:") || len(unlimited) <= len(limited) {
-		t.Fatalf("zero endpoint limit did not preserve full text:\n%s", unlimited)
-	}
-
-	json := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "json", "context", "endpoint", "/health", "--max-output-lines", "1"})
-	if strings.Contains(json, "[Output truncated:") || !strings.Contains(json, `"pattern": "/health"`) {
-		t.Fatalf("endpoint JSON was truncated or incomplete:\n%s", json)
-	}
-
-	list := runJSON(t, []string{"--repo", httpGoRepo(), "--format", "text", "context", "endpoint", "--max-output-lines", "1"})
-	if strings.Contains(list, "[Output truncated:") || !strings.Contains(list, "/health") {
-		t.Fatalf("endpoint list text should ignore route-detail cap:\n%s", list)
 	}
 }
 
@@ -379,8 +346,7 @@ func TestRetrievalValidationRejectsInvalidInput(t *testing.T) {
 		{name: "zero symbol source alias", args: []string{"context", "symbol", "--max-source-lines", "0", "Run"}},
 		{name: "negative symbol output bytes", args: []string{"context", "symbol", "--max-output-bytes", "-1", "Run"}},
 		{name: "blank explain file", args: []string{"context", "explain", " "}},
-		{name: "blank endpoint route", args: []string{"context", "endpoint", " "}},
-		{name: "negative endpoint output lines", args: []string{"context", "endpoint", "--max-output-lines", "-1"}},
+		{name: "blank endpoint route", args: []string{"flow", "endpoint", " "}},
 		{name: "unknown map mode", args: []string{"context", "map", "--mode", "verbose"}},
 	}
 	for _, tt := range tests {

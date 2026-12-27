@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/retrieval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
@@ -34,7 +33,7 @@ func writeReviewBrief(w io.Writer, snap analyze.Snapshot, result map[string]any)
 	} else {
 		b.WriteString("  (empty read queue)\n")
 	}
-	if hygiene, ok := result["workspace_hygiene"].(app.ReviewBriefHygiene); ok {
+	if hygiene, ok := result["workspace_hygiene"].(review.BriefHygiene); ok {
 		b.WriteString("\n" + s.paint(ansiBold, "  HYGIENE") + "\n")
 		fmt.Fprintf(&b, "  tracked %d · untracked %d · ignored source %d\n", hygiene.Counts.Tracked, hygiene.Counts.Untracked, hygiene.Counts.IgnoredSource)
 		if len(hygiene.UntrackedCode) > 0 {

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/atomicfile"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 var binaryVersionPattern = regexp.MustCompile(`(?m)^(?:var|const) binaryVersion = "v([0-9]+\.[0-9]+\.[0-9]+)"$`)
@@ -121,7 +121,7 @@ func githubRepository(remote string) (string, error) {
 }
 
 func writeFileAtomic(path string, content []byte, mode fs.FileMode) error {
-	return atomicfile.WriteWithOptions(path, content, mode, atomicfile.Options{ParentMode: 0o755, ExactMode: true})
+	return sys.WriteWithOptions(path, content, mode, sys.Options{ParentMode: 0o755, ExactMode: true})
 }
 
 func nulPaths(raw string) []string {

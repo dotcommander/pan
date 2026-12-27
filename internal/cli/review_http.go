@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
+	"github.com/dotcommander/pan/internal/review"
 )
 
 type ReviewHTTPCmd struct {
@@ -14,7 +15,7 @@ type ReviewHTTPCmd struct {
 }
 
 func (c ReviewHTTPCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snapshot, report, err := deps.App.ReviewHTTP(ctx, root.Repo, c.Base, c.Clients)
+	snapshot, report, err := review.ReviewHTTPMultiRoot(ctx, deps.Workspace, root.Repo, c.Base, c.Clients)
 	if err != nil {
 		return err
 	}

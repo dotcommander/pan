@@ -14,8 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/gitexec"
-	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // resetWorkDir removes one work directory and recreates it empty. The
@@ -57,9 +56,9 @@ func extractArchive(ctx context.Context, mirror, commit, dst string) (bool, erro
 	if _, err := exec.LookPath("git"); err != nil {
 		return false, errors.New("git is not installed")
 	}
-	cmd := gitexec.Command(mirror, "archive", "--format=tar", "--end-of-options", commit)
+	cmd := sys.GitCommand(mirror, "archive", "--format=tar", "--end-of-options", commit)
 	started := false
-	_, err := gitexec.Read(ctx, cmd, ownedprocess.Limits{StdoutBytes: int(maxArchiveBytes), StderrBytes: 4096}, func(stdout io.Reader) error {
+	_, err := sys.ReadGit(ctx, cmd, sys.Limits{StdoutBytes: int(maxArchiveBytes), StderrBytes: 4096}, func(stdout io.Reader) error {
 		started = true
 		reader := tar.NewReader(stdout)
 		files := 0

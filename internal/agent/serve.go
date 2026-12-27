@@ -32,6 +32,9 @@ const (
 	MethodMapStatus      = "map/status"
 	MethodSymbolFind     = "symbol/find"
 	MethodReviewTrace    = "review/trace"
+	MethodReviewQuery    = "review/query"
+	MethodReviewContext  = "review/context"
+	MethodReviewFeedback = "review/feedback"
 	MethodFileExplain    = "file/explain"
 	MethodFileContext    = "file/context"
 )
@@ -40,7 +43,7 @@ const (
 // canonical order. It is a function so the protocol owns no mutable
 // package state.
 func ServeMethodNames() []string {
-	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodReviewTrace, MethodStatus, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
+	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodReviewTrace, MethodReviewQuery, MethodReviewContext, MethodReviewFeedback, MethodStatus, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
 }
 
 // pan/symbols parameter bounds.
@@ -122,6 +125,13 @@ type ServeBackend interface {
 	AgentFileContext(ctx context.Context, query, kind, file string, maxSourceLines int) (any, error)
 }
 
+// ReviewSessionBackend supplies bounded context slicing and freshness checks
+// for review/context and review/feedback.
+type ReviewSessionBackend interface {
+	AgentContext(ctx context.Context, doc review.Document, rows []review.ReadItem, budget int) (ContextPacket, error)
+	AgentVerify(ctx context.Context, doc review.Document) error
+}
+
 // serveRequest is one decoded JSON-RPC request. Fields retains the raw
 // object so strict field-set validation can reject unknown names.
 type serveRequest struct {
@@ -145,13 +155,18 @@ func (f serveFailure) Error() string { return f.message }
 // answer with standard error codes without ending the session; context
 // cancellation answers canceled once and then terminates.
 func RunServe(ctx context.Context, input *bufio.Reader, output io.Writer, backend ServeBackend) error {
-	return RunServeWithTimeout(ctx, input, output, backend, ServeRequestTimeout)
+	return RunServeWithOptions(ctx, input, output, backend, nil, ServeRequestTimeout)
 }
 
 // RunServeWithTimeout is RunServe with an explicit per-request deadline;
-// timeout <= 0 selects ServeRequestTimeout, matching the stdio session
-// convention where zero selects the default.
+// timeout <= 0 selects ServeRequestTimeout.
 func RunServeWithTimeout(ctx context.Context, input *bufio.Reader, output io.Writer, backend ServeBackend, timeout time.Duration) error {
+	return RunServeWithOptions(ctx, input, output, backend, nil, timeout)
+}
+
+// RunServeWithOptions is RunServe with optional outcome-ledger writes and an
+// explicit per-request deadline; timeout <= 0 selects ServeRequestTimeout.
+func RunServeWithOptions(ctx context.Context, input *bufio.Reader, output io.Writer, backend ServeBackend, outcomes OutcomeWriter, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = ServeRequestTimeout
 	}
@@ -176,7 +191,7 @@ func RunServeWithTimeout(ctx context.Context, input *bufio.Reader, output io.Wri
 			}
 			continue
 		}
-		if stop, stopErr := answerServeRecord(ctx, output, line, eof, backend, timeout); stop {
+		if stop, stopErr := answerServeRecord(ctx, output, line, eof, backend, outcomes, timeout); stop {
 			return stopErr
 		}
 	}
@@ -184,7 +199,7 @@ func RunServeWithTimeout(ctx context.Context, input *bufio.Reader, output io.Wri
 
 // answerServeRecord handles one well-sized request line. It reports
 // whether the session ended and, when it did, the session result.
-func answerServeRecord(ctx context.Context, output io.Writer, line []byte, eof bool, backend ServeBackend, timeout time.Duration) (bool, error) {
+func answerServeRecord(ctx context.Context, output io.Writer, line []byte, eof bool, backend ServeBackend, outcomes OutcomeWriter, timeout time.Duration) (bool, error) {
 	req, failure := decodeServeRequest(line)
 	if failure != nil {
 		if writeErr := writeServeError(output, serveFailureID(req), failure.code, failure.message); writeErr != nil {
@@ -198,7 +213,7 @@ func answerServeRecord(ctx context.Context, output io.Writer, line []byte, eof b
 		}
 		return true, ctxErr
 	}
-	if err := answer(ctx, output, req, backend, timeout); err != nil {
+	if err := answer(ctx, output, req, backend, outcomes, timeout); err != nil {
 		return true, err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -219,7 +234,7 @@ func serveFailureID(req serveRequest) json.RawMessage {
 // answer executes one request and writes its response. The per-request
 // deadline bounds every backend call; a deadline answers one server error
 // and leaves the session open.
-func answer(ctx context.Context, output io.Writer, req serveRequest, backend ServeBackend, timeout time.Duration) error {
+func answer(ctx context.Context, output io.Writer, req serveRequest, backend ServeBackend, outcomes OutcomeWriter, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var result any
@@ -259,6 +274,75 @@ func answer(ctx context.Context, output io.Writer, req serveRequest, backend Ser
 		if err != nil {
 			return writeServeBackendError(output, req, err)
 		}
+	case MethodReviewQuery:
+		var p QueryParams
+		if len(bytes.TrimSpace(req.Params)) > 0 {
+			if err := decodeStrictObject(req.Params, &p); err != nil {
+				return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+			}
+		}
+		doc, err := backend.AgentReport(ctx)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		rows, err := selectRows(doc.ReadQueue, p.TargetIDs, p.Focus, p.Limit)
+		if err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		result = map[string]any{"report_id": doc.ReportID, "count": len(rows), "summaries": rows}
+	case MethodReviewContext:
+		var p ContextParams
+		if err := decodeStrictObject(req.Params, &p); err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		if p.BudgetBytes < 1 || p.BudgetBytes > MaxRequestBytes {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, "budget_bytes must be between 1 and 1048576")
+		}
+		rb, ok := backend.(ReviewSessionBackend)
+		if !ok {
+			return writeServeError(output, req.ID, ServeCodeMethodNotFound, "review/context unavailable")
+		}
+		doc, err := backend.AgentReport(ctx)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		rows, err := selectRows(doc.ReadQueue, p.TargetIDs, p.Focus, nil)
+		if err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		packet, err := rb.AgentContext(ctx, doc, rows, p.BudgetBytes)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		if err := rb.AgentVerify(ctx, doc); err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		result = packet
+	case MethodReviewFeedback:
+		if outcomes == nil {
+			return writeServeError(output, req.ID, ServeCodeServerError, errFeedbackDisabled.Error())
+		}
+		var p FeedbackParams
+		if err := decodeStrictObject(req.Params, &p); err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		doc, err := backend.AgentReport(ctx)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		record, err := buildFeedbackRecord(doc, p)
+		if err != nil {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, err.Error())
+		}
+		if rb, ok := backend.(ReviewSessionBackend); ok {
+			if err := rb.AgentVerify(ctx, doc); err != nil {
+				return writeServeBackendError(output, req, err)
+			}
+		}
+		if err := outcomes(ctx, record); err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		result = map[string]bool{"recorded": true}
 	case MethodStatus:
 		summary, err := backend.AgentStatus(ctx)
 		if err != nil {
@@ -533,4 +617,31 @@ func writeServeLine(output io.Writer, message any) error {
 		return fmt.Errorf("write agent serve response: %w", io.ErrShortWrite)
 	}
 	return nil
+}
+
+func readRecord(reader *bufio.Reader) (record []byte, oversized bool, err error) {
+	for {
+		fragment, readErr := reader.ReadSlice('\n')
+		if len(fragment) > 0 {
+			terminated := fragment[len(fragment)-1] == '\n'
+			if terminated {
+				fragment = bytes.TrimSuffix(bytes.TrimSuffix(fragment, []byte("\n")), []byte("\r"))
+			}
+			if oversized || len(record)+len(fragment) > MaxRequestBytes {
+				oversized = true
+			} else {
+				record = append(record, fragment...)
+			}
+			if terminated {
+				return record, oversized, nil
+			}
+		}
+		if readErr == nil || errors.Is(readErr, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(readErr, io.EOF) {
+			return record, oversized, io.EOF
+		}
+		return nil, false, readErr
+	}
 }

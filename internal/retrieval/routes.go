@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/routefact"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // RouteRegistration is one HTTP route binding discovered lexically in a Go
@@ -51,11 +51,11 @@ type routeDetector struct {
 func routeDetectors() []routeDetector {
 	return []routeDetector{
 		{
-			re:        regexp.MustCompile(`\b(?:\w+\.)?(?:` + routefact.NetHTTPPattern() + `)\(\s*"([^"]+)"\s*,\s*([A-Za-z_][\w.]*|\bfunc\b)`),
+			re:        regexp.MustCompile(`\b(?:\w+\.)?(?:` + sys.NetHTTPPattern() + `)\(\s*"([^"]+)"\s*,\s*([A-Za-z_][\w.]*|\bfunc\b)`),
 			framework: frameworkNetHTTP,
 		},
 		{
-			re:        regexp.MustCompile(`\b\w+\.(` + routefact.VerbPattern() + `)\(\s*"(/[^"]*)"\s*,\s*([A-Za-z_][\w.]*|\bfunc\b)`),
+			re:        regexp.MustCompile(`\b\w+\.(` + sys.VerbPattern() + `)\(\s*"(/[^"]*)"\s*,\s*([A-Za-z_][\w.]*|\bfunc\b)`),
 			framework: frameworkChi,
 		},
 	}
@@ -112,7 +112,7 @@ func extractRoutes(ctx context.Context, data []byte, rel string, detectors []rou
 				registration.Method, registration.Pattern = splitMethodPath(match[1])
 				registration.Handler = handlerDisplay(match[2])
 			case frameworkChi:
-				registration.Method = routefact.HTTPVerb(match[1])
+				registration.Method = sys.HTTPVerb(match[1])
 				registration.Pattern = match[2]
 				registration.Handler = handlerDisplay(match[3])
 			}

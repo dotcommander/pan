@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/scan"
 )
 
@@ -32,6 +34,42 @@ type ScanCmd struct {
 	Git       GitScanCmd   `cmd:"" help:"Read-only Git worktree and outgoing-content evidence."`
 }
 
+// OrphansCmd is `pan scan orphans`.
+type OrphansCmd struct {
+	Top               int  `name:"top" default:"50" help:"Maximum zero-reference candidates to list; 0 uses the bounded maximum."`
+	IncludeUnexported bool `name:"include-unexported" help:"Include unexported package-level declarations with zero module-wide references."`
+}
+
+func (c OrphansCmd) Validate() error { return validateTop(c.Top) }
+
+func (c OrphansCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, result, err := scan.OrphansWithLSP(ctx, deps.Workspace, root.Repo, c.Top, c.IncludeUnexported)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, result)
+}
+
+// InventoryCmd is `pan scan inventory`.
+type InventoryCmd struct {
+	Boundary string `name:"boundary" required:"" help:"Boundary name, such as Postgres, filesystem, HTTP, or subprocess."`
+	Top      int    `name:"top" default:"50" help:"Maximum owners to list; 0 uses the bounded maximum."`
+}
+
+func (c InventoryCmd) Validate() error { return validateTop(c.Top) }
+
+func (c InventoryCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	result, err := scan.Inventory(ctx, snap, c.Boundary, c.Top)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, result)
+}
+
 // validateTop rejects negative --top values; zero lists all entries.
 func validateTop(top int) error {
 	if top < 0 {
@@ -45,10 +83,11 @@ type OverviewCmd struct{}
 
 // Run executes `pan scan overview`.
 func (OverviewCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.Overview(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	report := scan.Overview(snap)
 	if root.Format == formatJSON || !isTerminalWriter(deps.Out) {
 		return emit(kctx, root, deps, snap, report)
 	}
@@ -67,7 +106,7 @@ func (c FilesCmd) Validate() error {
 
 // Run executes `pan scan files`.
 func (c FilesCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, err := deps.App.Snapshot(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
@@ -87,25 +126,21 @@ func (c SymbolsCmd) Validate() error {
 
 // Run executes `pan scan symbols`.
 func (c SymbolsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, symbols, err := deps.App.Symbols(ctx, root.Repo, c.Query, c.Top)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	symbols := filterSymbols(snap.Symbols, c.Query, c.Top)
 	return emit(kctx, root, deps, snap, symbols)
 }
 
 // RisksCmd is `pan scan risks`.
 type RisksCmd struct {
-	Limit        int         `name:"limit" default:"50" help:"Maximum files to list; 0 lists all."`
-	Top          int         `name:"top" help:"Compatibility alias for --limit."`
-	TopFiles     int         `name:"top-files" help:"Alias for --limit."`
-	Language     string      `name:"language" help:"Restrict evidence to one supported language ID."`
-	Intent       string      `name:"intent" short:"i" help:"Rerank admitted files for this audit intent."`
+	AuditScope
 	IncludeClass []string    `name:"include-class" help:"Also admit a non-production file class (repeatable, or all)."`
 	Detail       detailLevel `name:"detail" default:"compact" enum:"compact,evidence,paths" help:"Output detail: compact, evidence, or paths."`
 }
 
-// Validate rejects negative --top values.
 func (c RisksCmd) Validate() error {
 	if err := c.options().Validate(); err != nil {
 		return err
@@ -113,9 +148,13 @@ func (c RisksCmd) Validate() error {
 	return validateDetail(c.Detail)
 }
 
-// Run executes `pan scan risks`.
 func (c RisksCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, risks, err := deps.App.RisksWithOptions(ctx, root.Repo, c.options())
+	opts := c.options()
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	risks, err := scan.RiskWithOptions(ctx, scan.FilterSnapshot(snap, opts), opts.Limit, scan.RiskOptions{IncludeClasses: opts.IncludeClasses})
 	if err != nil {
 		return err
 	}
@@ -127,19 +166,18 @@ func (c RisksCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Con
 
 // SurfaceCmd is `pan scan surface`.
 type SurfaceCmd struct {
-	Limit    int    `name:"limit" default:"50" help:"Maximum files to list; 0 lists all."`
-	Top      int    `name:"top" help:"Compatibility alias for --limit."`
-	TopFiles int    `name:"top-files" help:"Alias for --limit."`
-	Language string `name:"language" help:"Restrict evidence to one supported language ID."`
-	Intent   string `name:"intent" short:"i" help:"Rerank admitted files for this audit intent."`
+	AuditScope
 }
 
-// Validate rejects negative --top values.
-func (c SurfaceCmd) Validate() error { return c.options().Validate() }
+func (c SurfaceCmd) Validate() error { return c.Options().Validate() }
 
-// Run executes `pan scan surface`.
 func (c SurfaceCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, surface, err := deps.App.SurfaceWithOptions(ctx, root.Repo, c.options())
+	opts := c.Options()
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	surface, err := scan.Surface(ctx, scan.FilterSnapshot(snap, opts), opts.Limit)
 	if err != nil {
 		return err
 	}
@@ -148,17 +186,32 @@ func (c SurfaceCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.C
 
 // StructureCmd is `pan scan structure`.
 type StructureCmd struct {
-	Limit    int      `name:"limit" default:"200" help:"Maximum inventory rows; 0 uses the bounded default."`
+	AuditScope
 	Boundary []string `name:"boundary" help:"Declare one boundary as path=kind (repeatable; replaces config and inference). Kinds: app, core, feature, shared, test."`
 }
 
-// Run executes `pan scan structure`.
 func (c StructureCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	override, err := app.ParseBoundaryFlags(c.Boundary)
+	override, err := scan.ParseBoundaryFlags(c.Boundary)
 	if err != nil {
 		return err
 	}
-	snap, report, err := deps.App.StructureWithOptions(ctx, root.Repo, app.AuditOptions{Limit: c.Limit}, override)
+	opts := c.Options()
+	if err := opts.Validate(); err != nil {
+		return err
+	}
+	cfg := deps.Workspace.SourceConfig(ctx, root.Repo)
+	snap, err := deps.Workspace.SnapshotWithConfig(ctx, root.Repo, cfg)
+	if err != nil {
+		return err
+	}
+	rules := cfg.Structure
+	if override != nil {
+		if err := override.Validate(); err != nil {
+			return fmt.Errorf("structure override: %w", err)
+		}
+		rules = *override
+	}
+	report, err := scan.Structure(ctx, scan.FilterSnapshot(snap, opts), rules, opts.Limit)
 	if err != nil {
 		return err
 	}
@@ -170,12 +223,14 @@ type GraphCmd struct {
 	Top int `name:"top" default:"25" help:"Maximum hubs to list by total degree; 0 uses the bounded default."`
 }
 
-// Validate rejects negative --top values.
 func (c GraphCmd) Validate() error { return validateTop(c.Top) }
 
-// Run executes `pan scan graph`.
 func (c GraphCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.Graph(ctx, root.Repo, c.Top)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	report, err := scan.Graph(ctx, snap, c.Top)
 	if err != nil {
 		return err
 	}
@@ -184,73 +239,40 @@ func (c GraphCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Con
 
 // EffectsCmd is `pan scan effects`.
 type EffectsCmd struct {
-	Limit     int    `name:"limit" default:"50" help:"Maximum matching files to list; 0 lists all."`
-	Top       int    `name:"top" help:"Compatibility alias for --limit; 0 uses --limit."`
-	TopFiles  int    `name:"top-files" help:"Alias for --limit; 0 uses --limit."`
+	AuditScope
 	Kind      string `name:"kind" help:"Restrict effects to one kind."`
-	Language  string `name:"language" help:"Restrict effects to one supported language ID (go)."`
-	Intent    string `name:"intent" short:"i" help:"Rerank admitted files for this audit intent."`
 	PathsOnly bool   `name:"paths-only" help:"Emit only matching file paths, without the pan envelope."`
 }
 
-// Validate rejects invalid effects selectors.
 func (c EffectsCmd) Validate() error {
-	if err := validateTop(c.Limit); err != nil {
-		return err
-	}
 	if err := validateTop(c.Top); err != nil {
 		return err
 	}
-	if err := validateTop(c.TopFiles); err != nil {
-		return err
-	}
-	limit := c.Limit
-	if c.Top > 0 {
-		limit = c.Top
-	}
-	if c.TopFiles > 0 {
-		limit = c.TopFiles
-	}
-	return (scan.EffectsOptions{Limit: limit, Kind: c.Kind, Language: c.Language}).Validate()
+	return (scan.EffectsOptions{Limit: c.Top, Kind: c.Kind, Language: c.Language}).Validate()
 }
 
-// Run executes `pan scan effects`.
 func (c EffectsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	limit := c.Limit
-	if c.Top > 0 {
-		limit = c.Top
-	}
-	if c.TopFiles > 0 {
-		limit = c.TopFiles
-	}
-	snap, effects, err := deps.App.EffectsWithAuditOptions(ctx, root.Repo, app.AuditOptions{Limit: limit, Language: c.Language, Intent: c.Intent}, c.Kind)
+	opts := c.Options()
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	filtered := scan.FilterSnapshot(snap, opts)
+	effects, err := scan.EffectsWithOptions(ctx, filtered, scan.EffectsOptions{Limit: opts.Limit, Kind: c.Kind, Language: opts.Language})
+	if err != nil {
+		return err
+	}
+	scan.ApplyRankingEffectScores(&effects, filtered)
 	if c.PathsOnly {
 		return writeEffectPaths(deps.Out, root.Format, effects.EffectPaths())
 	}
 	return emit(kctx, root, deps, snap, effects)
 }
 
-func (c RisksCmd) options() app.AuditOptions {
-	options := scanAuditOptions(c.Limit, c.Top, c.TopFiles, c.Language, c.Intent)
+func (c RisksCmd) options() scan.AuditOptions {
+	options := c.Options()
 	options.IncludeClasses = c.IncludeClass
 	return options
-}
-
-func (c SurfaceCmd) options() app.AuditOptions {
-	return scanAuditOptions(c.Limit, c.Top, c.TopFiles, c.Language, c.Intent)
-}
-
-func scanAuditOptions(limit, top, topFiles int, language, intent string) app.AuditOptions {
-	if top > 0 {
-		limit = top
-	}
-	if topFiles > 0 {
-		limit = topFiles
-	}
-	return app.AuditOptions{Limit: limit, Language: language, Intent: intent}
 }
 
 func writeEffectPaths(out io.Writer, format string, paths []string) error {
@@ -272,10 +294,11 @@ type HygieneCmd struct{}
 
 // Run executes `pan scan hygiene`.
 func (HygieneCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, hygiene, err := deps.App.Hygiene(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	hygiene := scan.Hygiene(ctx, snap.Root, snap)
 	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
 		return writeHygiene(deps.Out, snap, hygiene)
 	}
@@ -298,10 +321,11 @@ func (c ChangesCmd) Validate() error {
 
 // Run executes `pan scan changes`.
 func (c ChangesCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, changes, err := deps.App.Changes(ctx, root.Repo, c.Days, c.Top)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	changes := scan.ChangesForSnapshot(ctx, snap.Root, snap, c.Days, c.Top, time.Time{})
 	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
 		return writeChanges(deps.Out, snap, changes)
 	}
@@ -326,7 +350,14 @@ func (c DiffCmd) Validate() error {
 
 // Run executes `pan scan diff`.
 func (c DiffCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.StructuralDiff(ctx, root.Repo, c.Rev, c.Top)
+	if err := scan.ValidateDiffRange(c.Rev); err != nil {
+		return err
+	}
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	report, err := scan.StructuralDiff(ctx, snap.Root, c.Rev, scan.DiffOptions{Top: c.Top})
 	if err != nil {
 		return err
 	}
@@ -334,28 +365,19 @@ func (c DiffCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Cont
 }
 
 // DoctorCmd is `pan scan doctor`: the deterministic local readiness check
-// over configuration source, git availability, and one bounded analysis
-// pass, optionally checking a loopback model catalog without credentials.
+// over configuration source, git availability, and one bounded analysis pass.
 type DoctorCmd struct {
-	Model     string `name:"model" help:"Check readiness for this model without requesting inference."`
-	BaseURL   string `name:"base-url" default:"http://127.0.0.1:8000/v1" help:"Loopback model endpoint for optional readiness check."`
-	APIKeyEnv string `name:"api-key-env" help:"Report whether this environment variable is present; never send it."`
-	JSON      bool   `name:"json" help:"Emit the bare doctor report."`
+	JSON bool `name:"json" help:"Emit the bare doctor report."`
 }
 
 // Run executes `pan scan doctor`.
 func (c DoctorCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.Doctor(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
-	if c.Model != "" {
-		health, err := scan.CheckProvider(ctx, c.Model, c.BaseURL, c.APIKeyEnv)
-		if err != nil {
-			return err
-		}
-		report.Provider = &health
-	}
+	source, path := config.State()
+	report := scan.Doctor(ctx, snap.Root, snap, source, path)
 	if c.JSON {
 		return json.NewEncoder(deps.Out).Encode(report)
 	}
@@ -370,4 +392,18 @@ func limitFiles(files []analyze.File, top int) []analyze.File {
 		return files[:top]
 	}
 	return files
+}
+
+func filterSymbols(symbols []analyze.Symbol, query string, top int) []analyze.Symbol {
+	var result []analyze.Symbol
+	needle := strings.ToLower(query)
+	for _, symbol := range symbols {
+		if query == "" || strings.Contains(strings.ToLower(symbol.Name), needle) {
+			result = append(result, symbol)
+			if top > 0 && len(result) == top {
+				break
+			}
+		}
+	}
+	return result
 }

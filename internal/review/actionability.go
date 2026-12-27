@@ -102,12 +102,8 @@ func ValidConfidence(value string) bool {
 }
 
 // ClassifyActionability derives the deterministic actionability class for one
-// read-queue row. Model prose never affects the classification; a failed or
-// inconclusive model verdict degrades the row to verify_first.
+// read-queue row.
 func ClassifyActionability(item ReadItem) Actionability {
-	if item.ModelVerdict != nil && item.ModelVerdict.Status != "success" {
-		return ActionabilityVerifyFirst
-	}
 	lower := strings.ToLower(strings.ReplaceAll(item.Path, `\`, "/"))
 	switch item.Lane {
 	case LaneGenerated, LaneDocs, LaneTest, LaneLowSignal, LaneNeedsEvidence, LaneDuplicate:
@@ -150,9 +146,6 @@ func ClassifyActionability(item ReadItem) Actionability {
 // ClassifyConfidence computes a deterministic confidence tier from lane and
 // corroboration counts.
 func ClassifyConfidence(item ReadItem) string {
-	if item.ModelVerdict != nil && item.ModelVerdict.Status != "success" {
-		return "low"
-	}
 	switch item.Lane {
 	case LaneGenerated, LaneDocs, LaneTest, LaneLowSignal, LaneNeedsEvidence, LaneDuplicate:
 		return "low"
@@ -170,9 +163,6 @@ func ClassifyConfidence(item ReadItem) string {
 // ClassifyCaveat attaches a deterministic caution when context requires extra
 // verification before promoting a finding.
 func ClassifyCaveat(item ReadItem) string {
-	if item.ModelVerdict != nil && item.ModelVerdict.Status != "success" {
-		return "model scoring failed; deterministic fallback evidence retained"
-	}
 	switch item.Lane {
 	case LaneNeedsEvidence:
 		return "single-signal lexical evidence needs corroboration"
@@ -184,12 +174,10 @@ func ClassifyCaveat(item ReadItem) string {
 	return ""
 }
 
-// BuildProofObligation derives a deterministic, model-independent proof
-// contract for one read-queue row.
+// BuildProofObligation derives a deterministic proof contract for one
+// read-queue row.
 func BuildProofObligation(item ReadItem) (ProofObligation, error) {
-	projected := item
-	projected.ModelVerdict = nil
-	action := ClassifyActionability(projected)
+	action := ClassifyActionability(item)
 	if !ValidActionability(action) {
 		return ProofObligation{}, errUnsupportedActionability
 	}

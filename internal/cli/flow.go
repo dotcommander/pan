@@ -3,9 +3,14 @@ package cli
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/codemap"
+	"github.com/dotcommander/pan/internal/retrieval"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // FlowCmd groups bounded execution, dependency, and route evidence.
@@ -13,7 +18,7 @@ type FlowCmd struct {
 	Entry    EntryCmd        `cmd:"" help:"Entry-point symbols."`
 	Imports  ImportsCmd      `cmd:"" help:"Import dependency edges."`
 	Calls    CallsCmd        `cmd:"" help:"Call edges for one symbol."`
-	Impact   FlowImpactCmd   `cmd:"" help:"Direct incoming callers for one symbol."`
+	Callers  FlowCallersCmd  `cmd:"" help:"Direct incoming callers for one symbol."`
 	Graph    FlowGraphCmd    `cmd:"" help:"Deterministic import dependency graph."`
 	Endpoint FlowEndpointCmd `cmd:"" help:"Route-to-handler-to-test trace."`
 }
@@ -21,7 +26,7 @@ type FlowCmd struct {
 type EntryCmd struct{}
 
 func (EntryCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, err := deps.App.Snapshot(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
@@ -33,7 +38,7 @@ type ImportsCmd struct {
 }
 
 func (c ImportsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, err := deps.App.Snapshot(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
@@ -53,7 +58,11 @@ func (c CallsCmd) Validate() error {
 }
 
 func (c CallsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, edges, err := deps.App.Calls(ctx, root.Repo, c.Symbol, c.Depth)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	snap, edges, err := retrieval.SelectCallEdges(snap, c.Symbol, c.Depth, false)
 	if err != nil {
 		return emitCallError(kctx, root, deps, c.Symbol, err)
 	}
@@ -63,38 +72,67 @@ func (c CallsCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Con
 	return emit(kctx, root, deps, snap, edges)
 }
 
-type impactOptions struct {
+type FlowCallersCmd struct {
 	Selector string `arg:"" help:"Symbol selector."`
 	Depth    int    `name:"depth" default:"2" help:"Reserved traversal bound; currently direct callers only; must be positive."`
 }
 
-func (o impactOptions) Validate() error {
-	if o.Depth < 1 {
+func (c FlowCallersCmd) Validate() error {
+	if c.Depth < 1 {
 		return errors.New("--depth must be positive")
 	}
 	return nil
 }
 
-type FlowImpactCmd struct{ impactOptions }
-type ImpactAliasCmd struct{ impactOptions }
-
-func (FlowImpactCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	return runImpact(kctx, root, deps, ctx, root.Flow.Impact.impactOptions)
-}
-
-func (ImpactAliasCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	return runImpact(kctx, root, deps, ctx, root.Impact.impactOptions)
-}
-
-func runImpact(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, opts impactOptions) error {
-	snap, edges, err := deps.App.Callers(ctx, root.Repo, opts.Selector, opts.Depth)
+func (c FlowCallersCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
-		return emitCallError(kctx, root, deps, opts.Selector, err)
+		return err
+	}
+	snap, edges, err := retrieval.SelectCallEdges(snap, c.Selector, c.Depth, true)
+	if err != nil {
+		return emitCallError(kctx, root, deps, c.Selector, err)
 	}
 	if root.Format != formatJSON && isTerminalWriter(deps.Out) {
-		return writeCallEdges(deps.Out, snap, "INCOMING CALLERS", opts.Selector, edges)
+		return writeCallEdges(deps.Out, snap, "INCOMING CALLERS", c.Selector, edges)
 	}
-	return emit(kctx, root, deps, snap, map[string]any{"selector": opts.Selector, "edges": edges})
+	return emit(kctx, root, deps, snap, map[string]any{"selector": c.Selector, "edges": edges})
+}
+
+// FlowGraphCmd is `pan flow graph`.
+type FlowGraphCmd struct {
+	Package string `name:"package" help:"Restrict graph to an importing or imported package."`
+}
+
+func (c FlowGraphCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, retrieval.ImportGraphEdges(snap, c.Package))
+}
+
+// FlowEndpointCmd is `pan flow endpoint`.
+type FlowEndpointCmd struct {
+	Route string `arg:"" help:"Route pattern, for example GET /health or /health."`
+}
+
+func (c FlowEndpointCmd) Validate() error { return requireNonBlank(c.Route, "route") }
+
+func (c FlowEndpointCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	ranked, _, err := retrieval.MapInputs(ctx, snap, codemap.Options{})
+	if err != nil {
+		return err
+	}
+	result, err := retrieval.Endpoint(ctx, snap, ranked, c.Route)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, result)
 }
 
 func entrySymbols(symbols []analyze.Symbol) []analyze.Symbol {
@@ -116,3 +154,25 @@ func importEdges(edges []analyze.Edge, pkg string) []analyze.Edge {
 	}
 	return result
 }
+
+func captureSnapshot(ws analyze.Workspace) func(context.Context, string) (analyze.Snapshot, error) {
+	return func(ctx context.Context, target string) (analyze.Snapshot, error) {
+		snap, err := analyze.Capture(ctx, target, ws.Config)
+		if err != nil {
+			return snap, err
+		}
+		snap.Status.Snapshot = &analyze.SnapshotInfo{
+			ID:        analyze.SnapshotID(ws.Config, snap, analyze.ManifestFromSnapshot(snap)),
+			Source:    "live",
+			Freshness: "verified_at_start",
+			CheckedAt: time.Now().UTC(),
+		}
+		return snap, nil
+	}
+}
+
+func traceBriefGit(ctx context.Context, root string) retrieval.GitState {
+	return retrieval.BriefGitState(ctx, root, sys.Limits{StdoutBytes: 8 << 20, StderrBytes: 64 << 10})
+}
+
+func _() { _ = strings.TrimSpace }

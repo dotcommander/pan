@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 func TestRiskGuardsSkipDocOnlyAndDetectorLiterals(t *testing.T) {
@@ -84,7 +84,7 @@ func TestRiskTestGapFlakeAndOracle(t *testing.T) {
 		"pkg/sync/svc_test.go":  synctestTest,
 	})
 	snap := goSnapshot(dir, "pkg/untested/svc.go", "pkg/flaky/svc_test.go", "pkg/sync/svc_test.go")
-	report, err := RiskWithOptions(t.Context(), snap, 0, RiskOptions{IncludeClasses: []string{string(fileclass.Test)}})
+	report, err := RiskWithOptions(t.Context(), snap, 0, RiskOptions{IncludeClasses: []string{string(sys.ClassTest)}})
 	if err != nil {
 		t.Fatal(err)
 	}

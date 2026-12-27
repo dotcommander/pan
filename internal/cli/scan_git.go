@@ -7,9 +7,8 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/gitoutgoing"
-	"github.com/dotcommander/pan/internal/gitworktree"
 	"github.com/dotcommander/pan/internal/render"
+	"github.com/dotcommander/pan/internal/scan"
 )
 
 // GitScanCmd groups bounded, read-only Git evidence commands.
@@ -36,9 +35,9 @@ func (c WorktreeScanCmd) Validate() error {
 }
 
 func (c WorktreeScanCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	report, code := gitworktree.BuildContext(ctx, gitworktree.Options{
+	report, code := scan.BuildContext(ctx, scan.Options{
 		Path: root.Repo, Base: c.Base, MaxItems: c.MaxItems, LargeFileBytes: c.LargeFileBytes,
-	}, deps.App.EffectiveConfig().Config.OutgoingGit)
+	}, deps.Workspace.Config.Normalized().OutgoingGit)
 	if code != 0 {
 		return fmt.Errorf("git worktree scan failed: %v", report["error"])
 	}
@@ -67,7 +66,7 @@ func (c OutgoingScanCmd) Validate() error {
 }
 
 func (c OutgoingScanCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	report, err := gitoutgoing.InspectContext(ctx, c.Revision, root.Repo, c.MaxBlobBytes, deps.App.EffectiveConfig().Config.OutgoingGit)
+	report, err := scan.InspectContext(ctx, c.Revision, root.Repo, c.MaxBlobBytes, deps.Workspace.Config.Normalized().OutgoingGit)
 	if err != nil {
 		return fmt.Errorf("inspect outgoing content: %w", err)
 	}
@@ -75,7 +74,7 @@ func (c OutgoingScanCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx cont
 		if report.PathsTruncated {
 			return &ExitError{Code: ExitFailure, Err: errors.New("pre-push: BLOCKED: outgoing path evidence was truncated")}
 		}
-		if gitoutgoing.Emit(report.Findings, c.MaxBlobBytes, deps.Err) {
+		if scan.Emit(report.Findings, c.MaxBlobBytes, deps.Err) {
 			return &ExitError{Code: ExitFailure, Err: errors.New("pre-push: BLOCKED: outgoing content policy failed")}
 		}
 		return nil

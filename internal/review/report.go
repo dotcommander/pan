@@ -28,23 +28,21 @@ type ReadItem struct {
 	VerifyCmd     string        `json:"verify_cmd,omitempty"`
 	Caveat        string        `json:"caveat,omitempty"`
 	Why           []string      `json:"why"`
-	ModelVerdict  *ModelVerdict `json:"model_verdict,omitempty"`
 }
 
 // Report is the full deterministic audit report: every scan packet plus a
 // merged read queue ranking where to start reading. CullLedger is appended
 // only when the caller requests a cull pass.
 type Report struct {
-	Overview     scan.OverviewReport `json:"overview"`
-	Risks        scan.RiskReport     `json:"risks"`
-	Surface      scan.SurfaceReport  `json:"surface"`
-	Effects      scan.EffectsReport  `json:"effects"`
-	Hygiene      scan.HygieneReport  `json:"hygiene"`
-	Changes      scan.ChangesReport  `json:"changes"`
-	ReadQueue    []ReadItem          `json:"read_queue"`
-	Rationale    []Rationale         `json:"rationale,omitempty"`
-	CullLedger   *CullLedger         `json:"cull_ledger,omitempty"`
-	scoringStats *modelScoringStats
+	Overview   scan.OverviewReport `json:"overview"`
+	Risks      scan.RiskReport     `json:"risks"`
+	Surface    scan.SurfaceReport  `json:"surface"`
+	Effects    scan.EffectsReport  `json:"effects"`
+	Hygiene    scan.HygieneReport  `json:"hygiene"`
+	Changes    scan.ChangesReport  `json:"changes"`
+	ReadQueue  []ReadItem          `json:"read_queue"`
+	Rationale  []Rationale         `json:"rationale,omitempty"`
+	CullLedger *CullLedger         `json:"cull_ledger,omitempty"`
 }
 
 // readCandidate accumulates ranking signals for one path.

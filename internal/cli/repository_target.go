@@ -71,7 +71,7 @@ func explicitRepository(args []string, envRepo string) bool {
 		return true
 	}
 	for i, arg := range args {
-		if arg == flagRepo && i+1 < len(args) || strings.HasPrefix(arg, flagRepo+"=") {
+		if arg == "--repo" && i+1 < len(args) || strings.HasPrefix(arg, "--repo=") {
 			return true
 		}
 	}

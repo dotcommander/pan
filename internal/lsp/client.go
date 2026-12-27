@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dotcommander/pan/internal/ownedprocess"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // ErrServerDied reports a language server that exited, or a transport that
@@ -79,7 +79,7 @@ func StartWithOptions(ctx context.Context, command string, options TransportOpti
 	cmd := &exec.Cmd{
 		Path:   resolved,
 		Args:   append([]string{command}, args...),
-		Env:    ownedprocess.ScrubEnv(os.Environ()),
+		Env:    sys.ScrubEnv(os.Environ()),
 		Stderr: io.Discard,
 	}
 	stdinRead, stdin, err := os.Pipe()
@@ -93,7 +93,7 @@ func StartWithOptions(ctx context.Context, command string, options TransportOpti
 		return nil, fmt.Errorf("lsp: stdout pipe: %w", err)
 	}
 	cmd.Stdin, cmd.Stdout = stdinRead, stdoutWrite
-	process, err := ownedprocess.Start(ctx, cmd)
+	process, err := sys.Start(ctx, cmd)
 	_ = stdinRead.Close()
 	_ = stdoutWrite.Close()
 	if err != nil {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dotcommander/pan/internal/atomicfile"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const (
@@ -70,7 +70,7 @@ func writeContextHook(root string, force bool, result *ContextInitResult) error 
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read post-commit hook: %w", err)
 	}
-	if err := atomicfile.WriteWithOptions(hook, []byte(contextHookScript), 0o755, atomicfile.Options{ExactMode: true}); err != nil {
+	if err := sys.WriteWithOptions(hook, []byte(contextHookScript), 0o755, sys.Options{ExactMode: true}); err != nil {
 		return fmt.Errorf("write post-commit hook: %w", err)
 	}
 	result.Written = append(result.Written, hook)

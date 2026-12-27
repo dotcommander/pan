@@ -72,12 +72,6 @@ func TestReviewReportCmdPreviewRejectsConflictingFlagsBeforeAcquisition(t *testi
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
 	conflicting := [][]string{
-		{"--model", "test-model"},
-		{"--local"},
-		{"--base-url", "http://127.0.0.1:9"},
-		{"--api-key-env", "PAN_TEST_API_KEY"},
-		{"--no-cache"},
-		{"--cache-dir", t.TempDir()},
 		{"--markdown"},
 		{"--json"},
 		{"--summary"},

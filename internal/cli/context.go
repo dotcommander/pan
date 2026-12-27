@@ -11,12 +11,10 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/dotcommander/pan/internal/app"
-	"github.com/dotcommander/pan/internal/cache"
-	"github.com/dotcommander/pan/internal/ownedprocess"
-	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/codemap"
 	"github.com/dotcommander/pan/internal/retrieval"
-	"github.com/dotcommander/pan/internal/retrievalstats"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // ContextCmd groups task-oriented code retrieval and repository context.
@@ -28,12 +26,34 @@ type ContextCmd struct {
 	Symbol    ContextSymbolCmd    `cmd:"" help:"Symbol detail with source context."`
 	Explain   ContextExplainCmd   `cmd:"" help:"Ranking explanation for a file."`
 	Impact    ContextImpactCmd    `cmd:"" help:"Evidence-backed blast radius for a file."`
-	Endpoint  ContextEndpointCmd  `cmd:"" help:"Route-to-handler evidence."`
-	Lsp       ContextLspCmd       `cmd:"" help:"Bounded language-server queries."`
 	Preflight ContextPreflightCmd `cmd:"" help:"Resolve applicable repository guidance and purpose."`
 	Init      ContextInitCmd      `cmd:"" help:"Create repository analysis scaffolding and an optional cache hook."`
 	Eval      ContextEvalCmd      `cmd:"" help:"Evaluate retrieval cases."`
 	Savings   ContextSavingsCmd   `cmd:"" help:"Summarize recorded task-packet token savings."`
+}
+
+// ContextImpactCmd is the file-focused impact packet.
+type ContextImpactCmd struct {
+	File string `arg:"" help:"Repository-relative or absolute source file."`
+}
+
+func (c ContextImpactCmd) Validate() error {
+	if strings.TrimSpace(c.File) == "" {
+		return errors.New("impact file is required")
+	}
+	return nil
+}
+
+func (c ContextImpactCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
+	if err != nil {
+		return err
+	}
+	result, err := retrieval.BuildContextImpact(ctx, snap, c.File)
+	if err != nil {
+		return err
+	}
+	return emit(kctx, root, deps, snap, result)
 }
 
 // ContextEvalCmd is `pan context eval`.
@@ -49,7 +69,7 @@ func (c ContextEvalCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx conte
 	if err != nil {
 		return err
 	}
-	snap, err := deps.App.Snapshot(ctx, root.Repo)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
@@ -65,11 +85,11 @@ type ContextSavingsCmd struct{}
 
 // Run summarizes the recorded retrieval savings ledger.
 func (c ContextSavingsCmd) Run(kctx *kong.Context, root *Root, deps Deps) error {
-	base, err := cache.DefaultDir()
+	base, err := analyze.DefaultCacheDir()
 	if err != nil {
 		return err
 	}
-	summary, err := retrievalstats.Summarize(retrievalstats.Path(base), time.Now())
+	summary, err := retrieval.Summarize(retrieval.Path(base), time.Now())
 	if err != nil {
 		return err
 	}
@@ -78,7 +98,7 @@ func (c ContextSavingsCmd) Run(kctx *kong.Context, root *Root, deps Deps) error 
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(summary)
 	}
-	_, err = fmt.Fprint(deps.Out, retrievalstats.Render(summary))
+	_, err = fmt.Fprint(deps.Out, retrieval.Render(summary))
 	return err
 }
 
@@ -122,17 +142,9 @@ func (o briefOptions) Validate() error {
 // ContextBriefCmd is `pan context brief`.
 type ContextBriefCmd struct{ briefOptions }
 
-// BriefAliasCmd is the top-level `pan brief` compatibility alias.
-type BriefAliasCmd struct{ briefOptions }
-
 // Run executes `pan context brief`.
 func (ContextBriefCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
 	return runBrief(kctx, root, deps, ctx, root.Context.Brief.briefOptions)
-}
-
-// Run executes the top-level `pan brief` compatibility alias.
-func (BriefAliasCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	return runBrief(kctx, root, deps, ctx, root.Brief.briefOptions)
 }
 
 const (
@@ -148,17 +160,17 @@ const (
 )
 
 type briefText struct {
-	brief    app.BriefResult
+	brief    retrieval.BriefResult
 	state    briefState
-	top      []app.BriefEntry
-	commands []app.BriefNextCommand
+	top      []retrieval.BriefEntry
+	commands []retrieval.BriefNextCommand
 	detail   detailLevel
 }
 
 type briefPresentation struct {
 	instructions []string
-	top          []app.BriefEntry
-	commands     []app.BriefNextCommand
+	top          []retrieval.BriefEntry
+	commands     []retrieval.BriefNextCommand
 	omitted      []string
 	truncations  []string
 	used         int
@@ -167,10 +179,11 @@ type briefPresentation struct {
 
 func runBrief(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, opts briefOptions) error {
 	opts.Detail = normalizeDetail(opts.Detail)
-	brief, err := deps.App.Brief(ctx, root.Repo, opts.Intent, opts.Budget)
+	snap, err := deps.Workspace.Snapshot(ctx, root.Repo)
 	if err != nil {
 		return err
 	}
+	brief := retrieval.BuildBrief(snap, deps.Workspace.Config, opts.Intent, opts.Budget)
 	presentation := projectBrief(brief, opts.Detail)
 	presentation.trimToBudget(opts.Budget)
 	state := briefRepositoryState(ctx, brief.Snapshot.Root)
@@ -181,14 +194,14 @@ func runBrief(kctx *kong.Context, root *Root, deps Deps, ctx context.Context, op
 	return writeBrief(deps, briefText{brief: brief, state: state, top: presentation.top, commands: presentation.commands, detail: opts.Detail})
 }
 
-func projectBrief(brief app.BriefResult, detail detailLevel) briefPresentation {
+func projectBrief(brief retrieval.BriefResult, detail detailLevel) briefPresentation {
 	presentation := briefPresentation{
 		instructions: slices.Clone(brief.Snapshot.Instructions),
 		top:          slices.Clone(brief.Entries),
 		commands:     slices.Clone(brief.NextCommands),
 	}
 	if presentation.commands == nil {
-		presentation.commands = []app.BriefNextCommand{}
+		presentation.commands = []retrieval.BriefNextCommand{}
 	}
 	switch detail {
 	case detailCompact:
@@ -204,7 +217,7 @@ func projectBrief(brief app.BriefResult, detail detailLevel) briefPresentation {
 		presentation.omitted = []string{briefTopFilesKey, briefFilesKey, briefSymbolsKey, briefVerifyKey, briefStateKey, briefInstructionsKey, briefMapKey, briefNextCommandsKey}
 		presentation.instructions = nil
 		for i := range presentation.top {
-			presentation.top[i] = app.BriefEntry{Path: presentation.top[i].Path}
+			presentation.top[i] = retrieval.BriefEntry{Path: presentation.top[i].Path}
 		}
 	}
 	return presentation
@@ -247,7 +260,7 @@ func (p *briefPresentation) markTruncated(kind string) {
 	}
 }
 
-func briefJSONResult(brief app.BriefResult, state briefState, opts briefOptions, presentation briefPresentation) map[string]any {
+func briefJSONResult(brief retrieval.BriefResult, state briefState, opts briefOptions, presentation briefPresentation) map[string]any {
 	result := map[string]any{
 		"detail":             opts.Detail,
 		"omitted_fields":     sortedStrings(presentation.omitted),
@@ -279,7 +292,7 @@ func briefJSONResult(brief app.BriefResult, state briefState, opts briefOptions,
 	return result
 }
 
-func briefPaths(top []app.BriefEntry) []string {
+func briefPaths(top []retrieval.BriefEntry) []string {
 	paths := make([]string, 0, len(top))
 	for _, entry := range top {
 		paths = append(paths, entry.Path)
@@ -291,19 +304,19 @@ func briefPaths(top []app.BriefEntry) []string {
 // status arrays present even when empty so an agent can distinguish complete
 // evidence from an omitted field or a serialization null.
 type briefAnalysisJSON struct {
-	AnalyzedFiles int             `json:"analyzed_files"`
-	TotalFiles    *int            `json:"total_files"`
-	Complete      bool            `json:"complete"`
-	Limits        []string        `json:"limits"`
-	Skipped       []string        `json:"skipped"`
-	SkippedCount  int             `json:"skipped_count"`
-	Warnings      []string        `json:"warnings"`
-	Confidence    string          `json:"confidence"`
-	Classes       map[string]int  `json:"classes,omitempty"`
-	Bounds        app.BriefBounds `json:"bounds"`
+	AnalyzedFiles int                   `json:"analyzed_files"`
+	TotalFiles    *int                  `json:"total_files"`
+	Complete      bool                  `json:"complete"`
+	Limits        []string              `json:"limits"`
+	Skipped       []string              `json:"skipped"`
+	SkippedCount  int                   `json:"skipped_count"`
+	Warnings      []string              `json:"warnings"`
+	Confidence    string                `json:"confidence"`
+	Classes       map[string]int        `json:"classes,omitempty"`
+	Bounds        retrieval.BriefBounds `json:"bounds"`
 }
 
-func makeBriefAnalysis(result app.BriefResult) briefAnalysisJSON {
+func makeBriefAnalysis(result retrieval.BriefResult) briefAnalysisJSON {
 	limits := slices.Clone(result.Coverage.Limits)
 	if limits == nil {
 		limits = []string{}
@@ -371,7 +384,7 @@ func writeBrief(deps Deps, text briefText) error {
 	return err
 }
 
-func writeBriefPaths(deps Deps, top []app.BriefEntry) error {
+func writeBriefPaths(deps Deps, top []retrieval.BriefEntry) error {
 	for _, entry := range top {
 		if _, err := fmt.Fprintln(deps.Out, entry.Path); err != nil {
 			return err
@@ -380,7 +393,7 @@ func writeBriefPaths(deps Deps, top []app.BriefEntry) error {
 	return nil
 }
 
-func writeBriefAnalysis(deps Deps, brief app.BriefResult) error {
+func writeBriefAnalysis(deps Deps, brief retrieval.BriefResult) error {
 	totalFiles := "unknown"
 	if brief.Coverage.TotalFiles != nil {
 		totalFiles = strconv.Itoa(*brief.Coverage.TotalFiles)
@@ -395,7 +408,7 @@ func writeBriefAnalysis(deps Deps, brief app.BriefResult) error {
 	return err
 }
 
-func writeBriefRankedFiles(deps Deps, top []app.BriefEntry) error {
+func writeBriefRankedFiles(deps Deps, top []retrieval.BriefEntry) error {
 	if len(top) == 0 {
 		return nil
 	}
@@ -410,7 +423,7 @@ func writeBriefRankedFiles(deps Deps, top []app.BriefEntry) error {
 	return nil
 }
 
-func writeBriefRankedFile(deps Deps, entry app.BriefEntry) error {
+func writeBriefRankedFile(deps Deps, entry retrieval.BriefEntry) error {
 	if _, err := fmt.Fprintf(deps.Out, "  %s  score=%d class=%s", entry.Path, entry.Score, entry.Class); err != nil {
 		return err
 	}
@@ -423,7 +436,7 @@ func writeBriefRankedFile(deps Deps, entry app.BriefEntry) error {
 	return err
 }
 
-func writeBriefFamilies(deps Deps, top []app.BriefEntry, detail detailLevel) error {
+func writeBriefFamilies(deps Deps, top []retrieval.BriefEntry, detail detailLevel) error {
 	if detail == detailEvidence {
 		if _, err := fmt.Fprintln(deps.Out, "\n## Symbol families"); err != nil {
 			return err
@@ -440,7 +453,7 @@ func writeBriefFamilies(deps Deps, top []app.BriefEntry, detail detailLevel) err
 	return nil
 }
 
-func writeBriefCommands(deps Deps, commands []app.BriefNextCommand) error {
+func writeBriefCommands(deps Deps, commands []retrieval.BriefNextCommand) error {
 	if _, err := fmt.Fprintln(deps.Out, "\n## Suggested commands"); err != nil {
 		return err
 	}
@@ -452,7 +465,7 @@ func writeBriefCommands(deps Deps, commands []app.BriefNextCommand) error {
 	return nil
 }
 
-func briefVariableBytes(instructions []string, top []app.BriefEntry, commands []app.BriefNextCommand) int {
+func briefVariableBytes(instructions []string, top []retrieval.BriefEntry, commands []retrieval.BriefNextCommand) int {
 	used := 0
 	for _, value := range instructions {
 		encoded, _ := json.Marshal(value)
@@ -508,15 +521,17 @@ func writeBriefState(deps Deps, state briefState) error {
 	return nil
 }
 
-type briefVerification = repo.Verification
+type briefVerification = retrieval.Verification
 
 type briefState struct {
 	Repository string `json:"-"`
-	repo.GitState
+	retrieval.GitState
 }
 
-func briefVerifyCommands(root string) briefVerification { return repo.VerifyCommands(root) }
+func briefVerifyCommands(root string) briefVerification { return retrieval.VerifyCommands(root) }
 
 func briefRepositoryState(ctx context.Context, root string) briefState {
-	return briefState{Repository: root, GitState: repo.BriefState(ctx, root, ownedprocess.Limits{StdoutBytes: 8 << 20, StderrBytes: 64 << 10})}
+	return briefState{Repository: root, GitState: retrieval.BriefGitState(ctx, root, sys.Limits{StdoutBytes: 8 << 20, StderrBytes: 64 << 10})}
 }
+
+var _ = codemap.ModeEnriched

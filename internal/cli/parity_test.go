@@ -17,19 +17,17 @@ import (
 func TestAuditParityCommandsValidateSharedSelectors(t *testing.T) {
 	t.Parallel()
 	commands := []interface{ Validate() error }{
-		cli.ReviewBriefCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http", HistoryWindow: 7, RefactorSignatures: true},
-		cli.ReviewRisksCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http"},
-		cli.ReviewEffectsCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http", Kind: "http"},
-		cli.RisksCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http"},
-		cli.SurfaceCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http"},
-		cli.EffectsCmd{Limit: 3, TopFiles: 2, Language: "go", Intent: "http", Kind: "http"},
+		cli.ReviewBriefCmd{AuditScope: cli.AuditScope{Top: 3, Language: "go", Intent: "http"}, HistoryWindow: 7, RefactorSignatures: true},
+		cli.RisksCmd{AuditScope: cli.AuditScope{Top: 3, Language: "go", Intent: "http"}},
+		cli.SurfaceCmd{AuditScope: cli.AuditScope{Top: 3, Language: "go", Intent: "http"}},
+		cli.EffectsCmd{AuditScope: cli.AuditScope{Top: 3, Language: "go", Intent: "http"}, Kind: "http"},
 	}
 	for _, command := range commands {
 		if err := command.Validate(); err != nil {
 			t.Fatalf("Validate() error = %v", err)
 		}
 	}
-	if err := (cli.ReviewRisksCmd{Language: "fortran"}).Validate(); err == nil {
+	if err := (cli.RisksCmd{AuditScope: cli.AuditScope{Language: "fortran"}}).Validate(); err == nil {
 		t.Fatal("unsupported language accepted")
 	}
 }
@@ -46,7 +44,7 @@ func TestReviewBriefIncludesRequestedHistoryAndSignatures(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"--repo", repo, "--format", "json", "review", "brief", "--limit", "1", "--language", "go", "--history-window", "7", "--refactor-signatures"}, newTestDeps(&out))
+	err := cli.Run(context.Background(), []string{"--repo", repo, "--format", "json", "review", "brief", "--top", "1", "--language", "go", "--history-window", "7", "--refactor-signatures"}, newTestDeps(&out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +61,7 @@ func TestScanRisksLanguageFiltersBeforeLimit(t *testing.T) {
 	writeAuditFixture(t, repo, "main.go", "package main\nfunc main() { panic(\"x\") }\n")
 	writeAuditFixture(t, repo, "job.py", "def job():\n    pass  # TODO: handle failure\n")
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"--repo", repo, "--format", "json", "scan", "risks", "--top-files", "1", "--language", "python", "--intent", "job"}, newTestDeps(&out))
+	err := cli.Run(context.Background(), []string{"--repo", repo, "--format", "json", "scan", "risks", "--top", "1", "--language", "python", "--intent", "job"}, newTestDeps(&out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,33 +84,18 @@ func TestRiskDetailProjectionParity(t *testing.T) {
 
 func assertRiskDetailProjectionParity(t *testing.T, repo, detail string) {
 	t.Helper()
-	results := riskDetailProjectionResults(t, repo, detail)
-	if !reflect.DeepEqual(results[0], results[1]) {
-		t.Fatalf("%s scan/review results differ:\nscan=%#v\nreview=%#v", detail, results[0], results[1])
+	var out bytes.Buffer
+	args := []string{"--repo", repo, "--format", "json", "scan", "risks", "--detail", detail}
+	if err := cli.Run(context.Background(), args, newTestDeps(&out)); err != nil {
+		t.Fatalf("%s scan risks: %v", detail, err)
 	}
-	result := results[0].(map[string]any)
-	assertRiskDetailResult(t, detail, result)
-}
-
-func riskDetailProjectionResults(t *testing.T, repo, detail string) []any {
-	t.Helper()
-	results := make([]any, 0, 2)
-	for _, command := range [][]string{{"scan", "risks"}, {"review", "risks"}} {
-		var out bytes.Buffer
-		args := append([]string{"--repo", repo, "--format", "json"}, command...)
-		args = append(args, "--detail", detail)
-		if err := cli.Run(context.Background(), args, newTestDeps(&out)); err != nil {
-			t.Fatalf("%s %v: %v", detail, command, err)
-		}
-		var envelope struct {
-			Result any `json:"result"`
-		}
-		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-			t.Fatalf("decode %s %v: %v", detail, command, err)
-		}
-		results = append(results, envelope.Result)
+	var envelope struct {
+		Result any `json:"result"`
 	}
-	return results
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode %s scan risks: %v", detail, err)
+	}
+	assertRiskDetailResult(t, detail, envelope.Result.(map[string]any))
 }
 
 func assertRiskDetailResult(t *testing.T, detail string, result map[string]any) {

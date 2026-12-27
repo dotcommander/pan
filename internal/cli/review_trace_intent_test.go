@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/cli"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/retrieval"
@@ -238,5 +238,5 @@ func traceIntentJSON(t *testing.T, root, selector, intent string) retrieval.Trac
 
 func traceIntentDeps(out io.Writer) cli.Deps {
 	cfg := config.Config{MaxFiles: 100, MaxFileBytes: 4096, MaxTotalBytes: 16384, MaxNodes: 500, OutputBudget: 1024, CommandTimeout: time.Second}
-	return cli.Deps{App: app.New(app.Deps{Config: cfg}), Out: out}
+	return cli.Deps{Workspace: analyze.Workspace{Config: cfg}, Out: out}
 }

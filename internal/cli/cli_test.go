@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dotcommander/pan/internal/app"
+	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/cli"
 	"github.com/dotcommander/pan/internal/config"
 )
 
 func newTestDeps(out io.Writer) cli.Deps {
 	cfg := config.Config{MaxFiles: 100, MaxFileBytes: 1024, MaxTotalBytes: 4096, MaxNodes: 20, OutputBudget: 1024, CommandTimeout: time.Second}
-	return cli.Deps{App: app.New(app.Deps{Config: cfg}), Out: out}
+	return cli.Deps{Workspace: analyze.Workspace{Config: cfg}, Out: out}
 }
 
 func basicGoRepo() string {
@@ -27,9 +27,9 @@ func basicGoRepo() string {
 func TestScanOverviewJSON(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	service := app.New(app.Deps{Config: config.Config{MaxFiles: 100, MaxFileBytes: 1024, MaxTotalBytes: 4096, MaxNodes: 20, OutputBudget: 1024, CommandTimeout: time.Second}})
+	ws := analyze.Workspace{Config: config.Config{MaxFiles: 100, MaxFileBytes: 1024, MaxTotalBytes: 4096, MaxNodes: 20, OutputBudget: 1024, CommandTimeout: time.Second}}
 	root := filepath.Join("..", "..", "testdata", "basic-go")
-	err := cli.Run(context.Background(), []string{"--repo", root, "--format", "json", "scan", "overview"}, cli.Deps{App: service, Out: &out})
+	err := cli.Run(context.Background(), []string{"--repo", root, "--format", "json", "scan", "overview"}, cli.Deps{Workspace: ws, Out: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestContextEvalEnvelopeIncludesSnapshotMetadata(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	deps := newTestDeps(&out)
-	snap, err := deps.App.Snapshot(context.Background(), basicGoRepo())
+	snap, err := deps.Workspace.Snapshot(context.Background(), basicGoRepo())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,14 +90,14 @@ func newLspDeps(out io.Writer) cli.Deps {
 	cfg.MaxNodes = 20
 	cfg.OutputBudget = 1024
 	cfg.CommandTimeout = time.Second
-	return cli.Deps{App: app.New(app.Deps{Config: cfg}), Out: out}
+	return cli.Deps{Workspace: analyze.Workspace{Config: cfg}, Out: out}
 }
 
 func TestContextLspStatusIsImplemented(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	deps := newLspDeps(&out)
-	if err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "json", "context", "lsp", "status"}, deps); err != nil {
+	if err := cli.Run(context.Background(), []string{"--repo", basicGoRepo(), "--format", "json", "lsp", "status"}, deps); err != nil {
 		t.Fatal(err)
 	}
 	if code := cli.ExitCode(nil); code != cli.ExitSuccess {
@@ -115,29 +115,21 @@ func TestContextLspStatusIsImplemented(t *testing.T) {
 	}
 }
 
-func TestBriefAliasRunsContextBriefWiring(t *testing.T) {
+func TestBriefAliasRemoved(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	args := []string{"--repo", basicGoRepo(), "--format", "json", "brief", "trace startup"}
-	if err := cli.Run(context.Background(), args, newTestDeps(&out)); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"intent": "trace startup"`, `"detail": "compact"`, `"omitted_fields"`} {
-		if !bytes.Contains(out.Bytes(), []byte(want)) {
-			t.Fatalf("output missing %q:\n%s", want, out.String())
-		}
+	if err := cli.Run(context.Background(), args, newTestDeps(&out)); err == nil {
+		t.Fatal("removed brief alias unexpectedly succeeded")
 	}
 }
 
-func TestImpactAliasRunsFlowImpactWiring(t *testing.T) {
+func TestImpactAliasRemoved(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	args := []string{"--repo", basicGoRepo(), "--format", "json", "impact", "main"}
-	if err := cli.Run(context.Background(), args, newTestDeps(&out)); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(out.Bytes(), []byte(`"selector": "main"`)) {
-		t.Fatalf("unexpected output:\n%s", out.String())
+	if err := cli.Run(context.Background(), args, newTestDeps(&out)); err == nil {
+		t.Fatal("removed impact alias unexpectedly succeeded")
 	}
 }
 
@@ -148,7 +140,7 @@ func TestValidationRejectsInvalidInput(t *testing.T) {
 		args []string
 	}{
 		{name: "negative top", args: []string{"scan", "files", "--top", "-1"}},
-		{name: "zero budget", args: []string{"brief", "--budget", "0"}},
+		{name: "zero budget", args: []string{"context", "brief", "--budget", "0"}},
 		{name: "zero depth", args: []string{"flow", "calls", "main", "--depth", "0"}},
 		{name: "unknown format", args: []string{"--format", "yaml", "version"}},
 	}

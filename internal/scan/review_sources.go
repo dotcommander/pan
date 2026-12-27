@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // ReviewSourceOptions selects the same packets as the standalone scanners.
@@ -60,10 +60,10 @@ func ReviewSources(ctx context.Context, snap analyze.Snapshot, opts ReviewSource
 	excluded := map[string]int{}
 	considered, inspected, contentTruncated, baseScored := 0, 0, 0, 0
 	for _, file := range snap.Files {
-		class := fileclass.Classify(file.Path, file.Language, file.Generated)
-		riskEligible := class == fileclass.Production
-		artifactEligible := class == fileclass.Unknown && fileclass.IsArtifact(file.Path)
-		testRiskEligible := class == fileclass.Test
+		class := sys.ClassifyFile(file.Path, file.Language, file.Generated)
+		riskEligible := class == sys.ClassProduction
+		artifactEligible := class == sys.ClassUnknown && sys.IsArtifactPath(file.Path)
+		testRiskEligible := class == sys.ClassTest
 		otherEligible := file.Language != analyze.LanguageUnknown && !isTestPath(file.Path)
 		effectEligible := otherEligible && (opts.Language == "" || opts.Language == file.Language)
 		if !riskEligible && !artifactEligible {

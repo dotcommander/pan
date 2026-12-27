@@ -22,7 +22,7 @@ type ReviewTraceCmd struct {
 }
 
 func (c ReviewTraceCmd) Run(kctx *kong.Context, root *Root, deps Deps, ctx context.Context) error {
-	snap, report, err := deps.App.ReviewTrace(ctx, root.Repo, c.Selector, c.Intent, c.Clients)
+	snap, report, err := retrieval.TraceMultiRoot(ctx, captureSnapshot(deps.Workspace), root.Repo, c.Selector, c.Intent, c.Clients)
 	if err != nil {
 		return err
 	}

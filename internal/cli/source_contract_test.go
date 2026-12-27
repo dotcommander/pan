@@ -69,21 +69,57 @@ func TestSealedSourceCommandMap(t *testing.T) {
 	walkCommandModel(parser.Model.Node, "", func(node *kong.Node, key string) {
 		nodes[strings.ReplaceAll(strings.TrimPrefix(key, "/"), "/", " ")] = node
 	})
-	excisedPhase1Commands := map[string]bool{
-		"flow scan":       true,
-		"flow init":       true,
-		"flow config":     true,
-		"flow render":     true,
-		"flow validate":   true,
-		"flow review":     true,
-		"flow blast":      true,
-		"flow serve":      true,
-		"flow storyboard": true,
-		"clean plan":      true,
-		"clean findings":  true,
-		"clean commands":  true,
-		"clean apply":     true,
-		"clean missing":   true,
+	excisedCommands := map[string]bool{
+		"flow scan":           true,
+		"flow init":           true,
+		"flow config":         true,
+		"flow render":         true,
+		"flow validate":       true,
+		"flow review":         true,
+		"flow blast":          true,
+		"flow serve":          true,
+		"flow storyboard":     true,
+		"clean plan":          true,
+		"clean findings":      true,
+		"clean commands":      true,
+		"clean apply":         true,
+		"clean missing":       true,
+		"improve refactor":    true,
+		"improve prep":        true,
+		"improve recommend":   true,
+		"improve stats":       true,
+		"improve census":      true,
+		"improve probe":       true,
+		"review outputs":      true,
+		"agent stdio":         true,
+		"review risks":        true,
+		"context endpoint":    true,
+		"context lsp status":  true,
+		"context lsp refs":    true,
+		"context lsp def":     true,
+		"context lsp hover":   true,
+		"context lsp symbols": true,
+	}
+	excisedFlags := map[string]map[string]bool{
+		"review report": {
+			"model":       true,
+			"base-url":    true,
+			"api-key-env": true,
+			"local":       true,
+			"no-cache":    true,
+		},
+		"review brief": {
+			"limit":     true,
+			"top-files": true,
+		},
+		"scan surface": {
+			"limit":     true,
+			"top-files": true,
+		},
+		"scan effects": {
+			"limit":     true,
+			"top-files": true,
+		},
 	}
 	seen := map[string]bool{}
 	for _, mapping := range contract.Commands {
@@ -95,7 +131,7 @@ func TestSealedSourceCommandMap(t *testing.T) {
 		if len(contract.Revisions[product]) != 40 {
 			t.Errorf("missing source revision for %s", product)
 		}
-		if excisedPhase1Commands[mapping.Pan] {
+		if excisedCommands[mapping.Pan] {
 			if nodes[mapping.Pan] != nil {
 				t.Errorf("excised command %s still registered", mapping.Pan)
 			}
@@ -108,6 +144,12 @@ func TestSealedSourceCommandMap(t *testing.T) {
 		}
 		options := commandOptions(node)
 		for _, flag := range mapping.Flags {
+			if excisedFlags[mapping.Pan][flag] {
+				if slices.Contains(options, "--"+flag) {
+					t.Errorf("excised flag --%s still registered on %s", flag, mapping.Pan)
+				}
+				continue
+			}
 			if !slices.Contains(options, "--"+flag) {
 				t.Errorf("%s: pan %s lacks mapped --%s", mapping.Source, mapping.Pan, flag)
 			}

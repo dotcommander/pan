@@ -62,3 +62,61 @@ func TestOrphansSuppressesIncompleteAndStaleEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestOrphansIncludeUnexported(t *testing.T) {
+	t.Parallel()
+	src := `package sample
+
+func main() {}
+func init() {}
+var _ = 1
+func usedHelper() {}
+func deadHelper() {}
+func Use() { usedHelper() }
+`
+	testSrc := `package sample
+
+func TestHelper() {}
+func BenchmarkHelper() {}
+func ExampleHelper() {}
+func FuzzHelper() {}
+`
+	snap := analyze.Snapshot{
+		SchemaVersion: analyze.SchemaVersion,
+		Status:        analyze.Status{Complete: true},
+		Files: []analyze.File{
+			{Path: "sample.go", Language: analyze.LanguageGo},
+			{Path: "sample_test.go", Language: analyze.LanguageGo},
+		},
+		Captured: map[string][]byte{
+			"sample.go":      []byte(src),
+			"sample_test.go": []byte(testSrc),
+		},
+		Symbols: []analyze.Symbol{
+			{Name: "main", Kind: "function", Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 3}},
+			{Name: "init", Kind: "function", Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 4}},
+			{Name: "_", Kind: "variable", Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 5}},
+			{Name: "usedHelper", Kind: "function", Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 6}},
+			{Name: "deadHelper", Kind: "function", Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 7}},
+			{Name: "Use", Kind: "function", Exported: true, Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 8}},
+			{Name: "TestHelper", Kind: "function", Exported: true, Package: "sample", Location: analyze.Location{Path: "sample_test.go", Line: 3}},
+			{Name: "BenchmarkHelper", Kind: "function", Exported: true, Package: "sample", Location: analyze.Location{Path: "sample_test.go", Line: 4}},
+			{Name: "ExampleHelper", Kind: "function", Exported: true, Package: "sample", Location: analyze.Location{Path: "sample_test.go", Line: 5}},
+			{Name: "FuzzHelper", Kind: "function", Exported: true, Package: "sample", Location: analyze.Location{Path: "sample_test.go", Line: 6}},
+		},
+	}
+	report, err := OrphansWithOptions(context.Background(), snap, OrphanOptions{IncludeUnexported: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Exported != 1 || report.Unexported != 2 {
+		t.Fatalf("counts = exported:%d unexported:%d, want 1/2", report.Exported, report.Unexported)
+	}
+	var names []string
+	for _, c := range report.ZeroRefs {
+		names = append(names, c.Name)
+	}
+	if len(names) != 2 || names[0] != "deadHelper" || names[1] != "Use" {
+		t.Fatalf("zero_refs = %v, want [deadHelper Use]", names)
+	}
+}

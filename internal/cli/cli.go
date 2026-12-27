@@ -1,7 +1,5 @@
 // Package cli defines pan's Kong command taxonomy: global flags, command
 // groups, input validation, envelope emission, and exit-code mapping.
-// Implemented commands delegate to the app service layer and preserve
-// bounded, local analysis by default.
 package cli
 
 import (
@@ -12,15 +10,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
-	"github.com/dotcommander/pan/internal/buildinfo"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/render"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // Documented process exit codes (see README.md).
@@ -38,7 +36,6 @@ const (
 	outputKey      = "output"
 	formatKey      = "format"
 	homeCommand    = "home"
-	serveCmd       = "serve"
 	doctorCommand  = "doctor"
 	versionCommand = "version"
 	scanCommand    = "scan"
@@ -55,28 +52,24 @@ type Root struct {
 	SnapshotSource string           `name:"snapshot-source" enum:"auto,live" default:"auto" help:"Snapshot source policy."`
 	ExcludePaths   []string         `name:"exclude-path" sep:"none" help:"Skip a repo-relative path during capture; repeat for multiple paths."`
 
-	Context  ContextCmd  `cmd:"" help:"Task-oriented code retrieval and maps."`
-	Flow     FlowCmd     `cmd:"" help:"Execution, dependency, route, and pipeline evidence."`
-	Scan     ScanCmd     `cmd:"" help:"Repository inventory, risk, hygiene, and surface discovery."`
-	Review   ReviewCmd   `cmd:"" help:"Structured audit packets and reports."`
-	Bench    BenchCmd    `cmd:"" help:"Deterministic benchmark harnesses over local datasets."`
-	Improve  ImproveCmd  `cmd:"" help:"Guarded test and refactor workflows; dry-run by default."`
-	Agent    AgentCmd    `cmd:"" help:"Machine protocols for coding agents."`
-	Cache    CacheCmd    `cmd:"" help:"Incremental-analysis cache lifecycle."`
-	Config   ConfigCmd   `cmd:"" help:"Configuration bootstrap and validation."`
-	Commands CommandsCmd `cmd:"" help:"Show the complete command catalog."`
-	Home     HomeCmd     `cmd:"" default:"1" hidden:""`
+	Context  ContextCmd    `cmd:"" help:"Task-oriented code retrieval and maps."`
+	Flow     FlowCmd       `cmd:"" help:"Execution, dependency, and route evidence."`
+	Scan     ScanCmd       `cmd:"" help:"Repository inventory, risk, hygiene, and surface discovery."`
+	Review   ReviewCmd     `cmd:"" help:"Structured audit packets and reports."`
+	Lsp      ContextLspCmd `cmd:"" help:"Bounded language-server queries."`
+	Bench    BenchCmd      `cmd:"" help:"Deterministic benchmark harnesses over local datasets."`
+	Agent    AgentCmd      `cmd:"" help:"JSON-RPC 2.0 NDJSON protocol for coding agents."`
+	Cache    CacheCmd      `cmd:"" help:"Incremental-analysis cache lifecycle."`
+	Config   ConfigCmd     `cmd:"" help:"Configuration bootstrap and validation."`
+	Commands CommandsCmd   `cmd:"" help:"Show the complete command catalog."`
+	Home     HomeCmd       `cmd:"" default:"1" hidden:""`
 
-	Brief   BriefAliasCmd  `cmd:"" help:"Compatibility alias for: pan context brief."`
-	Impact  ImpactAliasCmd `cmd:"" help:"Compatibility alias for: pan flow impact."`
-	Version VersionCmd     `cmd:"" help:"Print binary and analysis schema version."`
+	Version VersionCmd `cmd:"" help:"Print binary and analysis schema version."`
 }
 
 // Deps carries the runtime collaborators injected into command Run methods.
-// In is the request stream for machine-protocol commands such as
-// `agent stdio`; commands that do not read requests ignore it.
 type Deps struct {
-	App                app.Service
+	Workspace          analyze.Workspace
 	Out                io.Writer
 	Err                io.Writer
 	In                 io.Reader
@@ -93,7 +86,7 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 	var exitCode *int
 	parser, err := kong.New(root,
 		kong.Name("pan"),
-		kong.Description("Repository evidence and guarded improvement workflows for coding agents."),
+		kong.Description("Fast, read-only repository evidence engine for coding agents."),
 		kong.UsageOnError(),
 		kong.Help(panHelpPrinter),
 		kong.Writers(deps.Out, deps.Err),
@@ -137,12 +130,14 @@ func Run(ctx context.Context, args []string, deps Deps) error {
 		if err != nil {
 			return &ExitError{Code: ExitConfig, Err: err}
 		}
-		deps.App = app.New(app.Deps{Config: cfg, SnapshotSource: root.SnapshotSource})
+		deps.Workspace = analyze.Workspace{Config: cfg, LiveOnly: root.SnapshotSource == "live"}
+	} else if root.SnapshotSource == "live" {
+		deps.Workspace.LiveOnly = true
 	}
-	deps.App = deps.App.WithExclusions(root.ExcludePaths)
+	deps.Workspace = deps.Workspace.WithExclusions(root.ExcludePaths)
 	timeout := 10 * time.Minute
-	if appTimeout := deps.App.EffectiveConfig().Config.CommandTimeout; appTimeout > 0 {
-		timeout = appTimeout
+	if cfgTimeout := deps.Workspace.Config.Normalized().CommandTimeout; cfgTimeout > 0 {
+		timeout = cfgTimeout
 	}
 	runCtx, cancel := commandContext(ctx, path, timeout)
 	defer cancel()
@@ -166,9 +161,6 @@ func requiresConfigLoader(path []string) bool {
 	if len(path) == 1 && path[0] == "commands" {
 		return false
 	}
-	if slices.Equal(path, []string{"agent", "schema"}) {
-		return false
-	}
 	if slices.Equal(path, []string{"config", "init"}) || slices.Equal(path, []string{"config", "validate"}) {
 		return false
 	}
@@ -179,30 +171,33 @@ func requiresRepositoryBoundary(path []string) bool {
 	if metadataCommand(path) || (len(path) == 1 && path[0] == "commands") {
 		return false
 	}
-	if slices.Equal(path, []string{"agent", "schema"}) {
-		return false
-	}
 	return !slices.Equal(path, []string{"config", "init"}) &&
 		!slices.Equal(path, []string{"config", "validate"}) &&
 		!slices.Equal(path, []string{"config", "print"})
 }
 
-// HomeCmd renders the human-first repository dashboard when Pan is invoked
-// without a command. It is hidden because it is an entry experience, not a
-// command users need to learn.
+func displayRepo(repo string) string {
+	if abs, err := filepath.Abs(repo); err == nil {
+		return abs
+	}
+	return repo
+}
+
+func writeContextArtifact(path string, data []byte) error {
+	if path == "-" {
+		return fmt.Errorf("artifact must name a file; stdout is unsupported")
+	}
+	return sys.WriteWithOptions(path, data, 0o644, sys.Options{})
+}
+
 type HomeCmd struct{}
 
-// Run renders a metadata-only entry screen. A bare invocation must never walk,
-// analyze, or otherwise touch the selected repository.
 func (HomeCmd) Run(root *Root, deps Deps, _ context.Context) error {
 	return writeHome(deps.Out, root.Repo)
 }
 
-// CommandsCmd exposes Kong's complete command tree without making it the root
-// help experience.
 type CommandsCmd struct{}
 
-// Run prints every leaf command and its short description.
 func (CommandsCmd) Run(kctx *kong.Context, deps Deps) error {
 	return writeCommandCatalog(deps.Out, kctx.Model)
 }
@@ -211,20 +206,14 @@ func metadataCommand(path []string) bool {
 	return len(path) == 1 && (path[0] == versionCommand || path[0] == homeCommand)
 }
 
-// ExitError is an error carrying an explicit process exit code.
 type ExitError struct {
 	Code int
 	Err  error
 }
 
-// Error returns the wrapped error's message.
 func (e *ExitError) Error() string { return e.Err.Error() }
-
-// Unwrap exposes the carried error for errors.Is and errors.As.
 func (e *ExitError) Unwrap() error { return e.Err }
 
-// ExitCode maps err onto the documented exit codes. nil maps to success;
-// unmapped errors map to the generic error code.
 func ExitCode(err error) int {
 	if err == nil {
 		return ExitSuccess
@@ -236,8 +225,6 @@ func ExitCode(err error) int {
 	return ExitFailure
 }
 
-// commandPath returns the selected command path, for example
-// []string{"flow", "calls"}. Positional arguments are never included.
 func commandPath(kctx *kong.Context) []string {
 	var path []string
 	for node := kctx.Selected(); node != nil && node.Type == kong.CommandNode; node = node.Parent {
@@ -247,22 +234,16 @@ func commandPath(kctx *kong.Context) []string {
 	return path
 }
 
-// emit renders the standard versioned envelope for an implemented command
-// derived from one analysis snapshot, using the root's selected format.
 func emit(kctx *kong.Context, root *Root, deps Deps, snap analyze.Snapshot, result any) error {
 	envelope := render.NewEnvelope(commandPath(kctx), snap.Root, snap.Status, result, snap.Diagnostics)
 	return render.Write(deps.Out, root.Format, envelope)
 }
 
-// emitResult renders the standard versioned envelope for implemented
-// commands whose result is not derived from an analysis snapshot.
 func emitResult(kctx *kong.Context, root *Root, deps Deps, repository string, result any) error {
 	envelope := render.NewEnvelope(commandPath(kctx), repository, analyze.Status{Complete: true}, result, nil)
 	return render.Write(deps.Out, root.Format, envelope)
 }
 
-// emitDiagnostics renders the standard envelope for an implemented command
-// that reports per-finding validation failures instead of aborting.
 func emitDiagnostics(kctx *kong.Context, root *Root, deps Deps, result any, messages []string) error {
 	diagnostics := make([]analyze.Diagnostic, 0, len(messages))
 	for _, message := range messages {
@@ -272,19 +253,17 @@ func emitDiagnostics(kctx *kong.Context, root *Root, deps Deps, result any, mess
 	return render.Write(deps.Out, root.Format, envelope)
 }
 
-// VersionCmd prints the binary and analysis schema version.
 type VersionCmd struct {
 	JSON bool `name:"json" help:"Emit binary version, schema version, and build provenance as JSON."`
 }
 
-// Run prints the binary and analysis schema version.
 func (c VersionCmd) Run(deps Deps) error {
 	if c.JSON {
 		return json.NewEncoder(deps.Out).Encode(struct {
 			Version string `json:"version"`
 			Schema  string `json:"schema_version"`
-			buildinfo.Info
-		}{Version: binaryVersion, Schema: analyze.SchemaVersion, Info: buildinfo.Read()})
+			sys.BuildInfo
+		}{Version: binaryVersion, Schema: analyze.SchemaVersion, BuildInfo: sys.ReadBuildInfo()})
 	}
 	_, err := fmt.Fprintf(deps.Out, "pan %s schema %s\n", binaryVersion, analyze.SchemaVersion)
 	return err

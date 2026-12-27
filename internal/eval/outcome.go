@@ -14,15 +14,12 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/dotcommander/pan/internal/review"
 )
 
 // OutcomeSchema is stamped on every outcome ledger record.
 const OutcomeSchema = "pan.outcome/v1"
-
-const sourceOutcomeSchema = "slither.outcome/v1"
 
 // maxOutcomeRecordLen bounds one outcome ledger line.
 const maxOutcomeRecordLen = 1 << 20
@@ -42,7 +39,6 @@ func validVerdict(v string) bool {
 // source, prompt, command, or free-form user input.
 type OutcomeRecord struct {
 	Schema      string `json:"schema"`
-	Timestamp   string `json:"timestamp,omitempty"`
 	ReportID    string `json:"report_id"`
 	EvidenceID  string `json:"evidence_id"`
 	Lane        string `json:"lane"`
@@ -62,13 +58,6 @@ func outcomeFieldNames() []string {
 	}
 }
 
-func sourceOutcomeFieldNames() []string {
-	return []string{
-		"schema", "timestamp", "report_id", "evidence_id", "lane", "rank", "score", "verdict",
-		"files_opened", "tool_calls", "review_ms",
-	}
-}
-
 // decodeOutcomeRecord strictly decodes one ledger line: exactly the
 // canonical field set, no unknown fields, no trailing data.
 func decodeOutcomeRecord(raw []byte) (OutcomeRecord, error) {
@@ -80,10 +69,10 @@ func decodeOutcomeRecord(raw []byte) (OutcomeRecord, error) {
 	if rawSchema, ok := fields["schema"]; !ok || json.Unmarshal(rawSchema, &schema) != nil {
 		return OutcomeRecord{}, errors.New("record is missing schema")
 	}
-	fieldNames := outcomeFieldNames()
-	if schema == sourceOutcomeSchema {
-		fieldNames = sourceOutcomeFieldNames()
+	if schema != OutcomeSchema {
+		return OutcomeRecord{}, errors.New("unsupported outcome schema")
 	}
+	fieldNames := outcomeFieldNames()
 	if len(fields) != len(fieldNames) {
 		return OutcomeRecord{}, errors.New("record has unexpected fields")
 	}
@@ -106,39 +95,14 @@ func decodeOutcomeRecord(raw []byte) (OutcomeRecord, error) {
 
 // validateOutcomeRecord enforces the ledger contract for decoded records.
 func validateOutcomeRecord(record OutcomeRecord) error {
-	if !validOutcomeFields(record) {
+	if record.Schema != OutcomeSchema || !validOutcomeFields(record) || record.Score < 0 || !review.ValidLane(record.Lane) {
 		return errors.New("invalid outcome record")
 	}
-	switch record.Schema {
-	case OutcomeSchema:
-		return validatePanOutcome(record)
-	case sourceOutcomeSchema:
-		return validateSourceOutcome(record)
-	default:
-		return errors.New("invalid outcome record")
-	}
-
+	return nil
 }
 
 func validOutcomeFields(record OutcomeRecord) bool {
 	return validVerdict(record.Verdict) && record.Rank > 0 && record.FilesOpened >= 0 && record.ToolCalls >= 0 && record.ReviewMS >= 0 && review.ValidIdentity(record.ReportID) && review.ValidIdentity(record.EvidenceID)
-}
-
-func validatePanOutcome(record OutcomeRecord) error {
-	if record.Score < 0 || !review.ValidLane(record.Lane) {
-		return errors.New("invalid outcome record")
-	}
-	return nil
-}
-
-func validateSourceOutcome(record OutcomeRecord) error {
-	if record.Score < 1 || record.Score > 5 || !validSourceLane(record.Lane) {
-		return errors.New("invalid outcome record")
-	}
-	if _, err := time.Parse(time.RFC3339Nano, record.Timestamp); err != nil {
-		return errors.New("invalid outcome timestamp")
-	}
-	return nil
 }
 
 // ledgerRead is one readOutcomeLine result.

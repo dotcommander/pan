@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // structuralRiskSignals carries graph and declaration evidence for one snapshot.
@@ -21,7 +21,7 @@ type structuralRiskSignals struct {
 // snapshot edges and symbols.
 func structuralSignals(snap analyze.Snapshot) structuralRiskSignals {
 	module, _ := snap.Source("go.mod")
-	importPath := repo.ModulePathBytes(module)
+	importPath := sys.ModulePathBytes(module)
 	result := structuralRiskSignals{
 		module:     importPath,
 		importedBy: map[string]int{}, dependsOn: map[string]int{},

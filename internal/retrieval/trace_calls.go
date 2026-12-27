@@ -16,7 +16,7 @@ import (
 
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/ranking"
-	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const traceCallDepth = 3
@@ -293,7 +293,7 @@ func traceCapturedCalls(ctx context.Context, snap analyze.Snapshot, recommendati
 		case strings.HasSuffix(name, ".go"):
 			names = append(names, name)
 		case path.Base(name) == "go.mod":
-			moduleRoots[path.Dir(name)] = repo.ModulePathBytes(data)
+			moduleRoots[path.Dir(name)] = sys.ModulePathBytes(data)
 		}
 	}
 	slices.Sort(names)

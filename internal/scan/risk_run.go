@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 // Risk ranks non-test, non-generated files by deterministic path, content,
@@ -45,7 +45,7 @@ func RiskWithOptions(ctx context.Context, snap analyze.Snapshot, top int, option
 	excluded := map[string]int{}
 	inspected, contentTruncated := 0, 0
 	for _, file := range snap.Files {
-		class := fileclass.Classify(file.Path, file.Language, file.Generated)
+		class := sys.ClassifyFile(file.Path, file.Language, file.Generated)
 		if !options.admitsFile(file.Path, class) {
 			excluded[string(class)]++
 			continue
@@ -95,7 +95,7 @@ func riskForFile(ctx context.Context, snap analyze.Snapshot, file analyze.File, 
 
 func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analyze.File, table riskTable, source *sourceLineView) (FileRisk, error) {
 	lower := strings.ToLower(file.Path)
-	risk := FileRisk{Path: file.Path, FileClass: string(fileclass.Classify(file.Path, file.Language, file.Generated)), Confidence: evidenceHeuristic}
+	risk := FileRisk{Path: file.Path, FileClass: string(sys.ClassifyFile(file.Path, file.Language, file.Generated)), Confidence: evidenceHeuristic}
 	seen := map[string]int{}
 	add := func(points int, lane, reason string) {
 		matches := seen[reason]
@@ -123,7 +123,7 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 			}
 		}
 	}
-	class := fileclass.Classify(file.Path, file.Language, file.Generated)
+	class := sys.ClassifyFile(file.Path, file.Language, file.Generated)
 	var lines []sourceLine
 	var truncated bool
 	var err error
@@ -137,17 +137,17 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 	}
 
 	switch {
-	case class == fileclass.Test:
+	case class == sys.ClassTest:
 		stripped := stripDetectorLiterals(lines)
 		addTestQualityRisk(lines, &risk, add)
 		addWebSecurityRisk(linesText(stripped), &risk, add)
-	case class == fileclass.Unknown && fileclass.IsArtifact(file.Path):
+	case class == sys.ClassUnknown && sys.IsArtifactPath(file.Path):
 		stripped := stripDetectorLiterals(lines)
 		addArtifactFileRisk(file.Path, stripped, &risk, add)
 	default:
 		addEntrypointRisk(file.Path, lower, add)
 		addPathTermRisk(lower, table.terms, add)
-		if file.Language == analyze.LanguageGo && class == fileclass.Production {
+		if file.Language == analyze.LanguageGo && class == sys.ClassProduction {
 			addStructuralRisk(file.Path, table, &risk, add)
 		}
 		patterns := table.patterns
@@ -160,12 +160,12 @@ func riskForFileWithLines(ctx context.Context, snap analyze.Snapshot, file analy
 		} else {
 			stripped := stripDetectorLiterals(lines)
 			addContentRiskLines(stripped, patterns, riskContentRecorder(&risk, add))
-			if fileclass.IsArtifact(file.Path) {
+			if sys.IsArtifactPath(file.Path) {
 				addArtifactFileRisk(file.Path, stripped, &risk, add)
 			}
 			strippedText := linesText(stripped)
 			addWebSecurityRisk(strippedText, &risk, add)
-			if class == fileclass.Production {
+			if class == sys.ClassProduction {
 				addEnvContractRisk(strippedText, table.documentedEnv, &risk, add)
 			}
 			addProductionTestGap(file.Path, lines, class, docOnly, table, &risk, add)

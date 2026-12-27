@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/dotcommander/pan/internal/cli"
-	"github.com/dotcommander/pan/internal/repo"
+	"github.com/dotcommander/pan/internal/retrieval"
 )
 
 func TestContextPreflightEmitsRepositoryContext(t *testing.T) {
@@ -27,9 +27,9 @@ func TestContextPreflightEmitsRepositoryContext(t *testing.T) {
 	}
 
 	var envelope struct {
-		Schema  string               `json:"schema_version"`
-		Command []string             `json:"command"`
-		Result  repo.PreflightResult `json:"result"`
+		Schema  string                    `json:"schema_version"`
+		Command []string                  `json:"command"`
+		Result  retrieval.PreflightResult `json:"result"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode output: %v\n%s", err, out.String())
@@ -60,7 +60,7 @@ func TestContextPreflightResolvesRelativeTargetUnderRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	var envelope struct {
-		Result repo.PreflightResult `json:"result"`
+		Result retrieval.PreflightResult `json:"result"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode output: %v\n%s", err, out.String())
@@ -84,7 +84,7 @@ func TestContextPreflightStandaloneAllowsExternalTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var envelope struct {
-		Result repo.PreflightResult `json:"result"`
+		Result retrieval.PreflightResult `json:"result"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 		t.Fatal(err)

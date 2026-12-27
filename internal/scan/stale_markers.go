@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/fileclass"
+	"github.com/dotcommander/pan/internal/sys"
 )
 
 const (
@@ -44,7 +44,7 @@ func staleMarkersFromSnapshot(ctx context.Context, root string, snap analyze.Sna
 		if len(candidates) >= maxRepoStaleMarkerCandidates {
 			break
 		}
-		if fileclass.Classify(file.Path, file.Language, file.Generated) != fileclass.Production {
+		if sys.ClassifyFile(file.Path, file.Language, file.Generated) != sys.ClassProduction {
 			continue
 		}
 		if !isMarkerSourceExt(file.Path) {
@@ -86,7 +86,7 @@ func staleMarkersFromGitFiles(ctx context.Context, root string, asOf time.Time) 
 			continue
 		}
 		lang := analyze.LanguageForPath(rel)
-		if fileclass.Classify(rel, lang, false) != fileclass.Production {
+		if sys.ClassifyFile(rel, lang, false) != sys.ClassProduction {
 			continue
 		}
 		data, ok := readBoundedMarkerFile(scope, rel)

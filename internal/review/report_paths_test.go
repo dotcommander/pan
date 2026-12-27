@@ -84,13 +84,6 @@ func TestReportEvidenceUsesAdmittedCapture(t *testing.T) {
 	if !slices.Equal(paths, []string{"empty.txt", "a.go"}) {
 		t.Fatalf("paths = %v", paths)
 	}
-	hashes, err := CapturedContentHashes(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hashes) != 2 || hashes["a.go"] == "" || hashes["empty.txt"] == "" {
-		t.Fatalf("hashes = %#v", hashes)
-	}
 }
 
 func TestReportEvidenceRejectsMissingCapture(t *testing.T) {
@@ -98,8 +91,5 @@ func TestReportEvidenceRejectsMissingCapture(t *testing.T) {
 	snap := analyze.Snapshot{Files: []analyze.File{{Path: "missing.txt"}}}
 	if paths, err := ReportPaths(snap); err == nil || paths != nil {
 		t.Fatalf("missing report capture = %v, %v", paths, err)
-	}
-	if hashes, err := CapturedContentHashes(snap); err == nil || hashes != nil {
-		t.Fatalf("missing hash capture = %v, %v", hashes, err)
 	}
 }

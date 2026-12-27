@@ -10,14 +10,13 @@ import (
 	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
-	"github.com/dotcommander/pan/internal/app"
 	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/scan"
 )
 
 func presentationTestDeps(out io.Writer) Deps {
 	cfg := config.Config{MaxFiles: 100, MaxFileBytes: 1024, MaxTotalBytes: 4096, MaxNodes: 20, OutputBudget: 1024, CommandTimeout: time.Second}
-	return Deps{App: app.New(app.Deps{Config: cfg}), Out: out}
+	return Deps{Workspace: analyze.Workspace{Config: cfg}, Out: out}
 }
 
 func presentationTestRepo() string {
@@ -35,14 +34,13 @@ func TestRootHelpIsCurated(t *testing.T) {
 		"Repository intelligence for coding agents.",
 		"Understand\n",
 		"Evaluate\n",
-		"Improve\n",
 		"pan commands",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("root help missing %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "context lsp hover") {
+	if strings.Contains(got, "lsp hover") {
 		t.Fatalf("root help leaked the exhaustive command tree:\n%s", got)
 	}
 }
@@ -127,7 +125,7 @@ func TestCommandCatalogExposesAdvancedCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"context lsp hover", "improve refactor", "review report"} {
+	for _, want := range []string{"lsp hover", "review report"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("catalog missing %q:\n%s", want, got)
 		}
