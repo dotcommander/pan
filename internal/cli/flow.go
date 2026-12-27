@@ -3,14 +3,11 @@ package cli
 import (
 	"context"
 	"errors"
-	"strings"
-	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/dotcommander/pan/internal/analyze"
 	"github.com/dotcommander/pan/internal/codemap"
 	"github.com/dotcommander/pan/internal/retrieval"
-	"github.com/dotcommander/pan/internal/sys"
 )
 
 // FlowCmd groups bounded execution, dependency, and route evidence.
@@ -156,23 +153,5 @@ func importEdges(edges []analyze.Edge, pkg string) []analyze.Edge {
 }
 
 func captureSnapshot(ws analyze.Workspace) func(context.Context, string) (analyze.Snapshot, error) {
-	return func(ctx context.Context, target string) (analyze.Snapshot, error) {
-		snap, err := analyze.Capture(ctx, target, ws.Config)
-		if err != nil {
-			return snap, err
-		}
-		snap.Status.Snapshot = &analyze.SnapshotInfo{
-			ID:        analyze.SnapshotID(ws.Config, snap, analyze.ManifestFromSnapshot(snap)),
-			Source:    "live",
-			Freshness: "verified_at_start",
-			CheckedAt: time.Now().UTC(),
-		}
-		return snap, nil
-	}
+	return ws.Capture
 }
-
-func traceBriefGit(ctx context.Context, root string) retrieval.GitState {
-	return retrieval.BriefGitState(ctx, root, sys.Limits{StdoutBytes: 8 << 20, StderrBytes: 64 << 10})
-}
-
-func _() { _ = strings.TrimSpace }

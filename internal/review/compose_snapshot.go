@@ -183,27 +183,14 @@ func ReviewHTTPMultiRoot(ctx context.Context, ws analyze.Workspace, backend, bas
 	if len(roots) == 0 {
 		return analyze.Snapshot{}, report, fmt.Errorf("select at least one client root")
 	}
-	before, commit, err := HTTPBase(ctx, root, base, ws.Config)
+	before, commit, err := HTTPBase(ctx, root, base, ws.SourceConfig(ctx, root))
 	if err != nil {
 		return analyze.Snapshot{}, report, err
 	}
 	report.BackendRoot, report.BaseCommit = root, commit
 	report.BaseAnalysis = before.Status
 	report.Scope = "Exact method/path in supported net/http registrations and literal JS/TS fetch. Associations depend on the selected backend. Payloads and deployment routing are outside this review."
-	capture := func(ctx context.Context, target string) (analyze.Snapshot, error) {
-		snap, err := analyze.Capture(ctx, target, ws.Config)
-		if err != nil {
-			return snap, err
-		}
-		snap.Status.Snapshot = &analyze.SnapshotInfo{
-			ID:        analyze.SnapshotID(ws.Config, snap, analyze.ManifestFromSnapshot(snap)),
-			Source:    "live",
-			Freshness: "verified_at_start",
-			CheckedAt: time.Now().UTC(),
-		}
-		return snap, nil
-	}
-	current, err := capture(ctx, root)
+	current, err := ws.Capture(ctx, root)
 	if err != nil {
 		return current, report, err
 	}
@@ -220,7 +207,7 @@ func ReviewHTTPMultiRoot(ctx context.Context, ws analyze.Workspace, backend, bas
 	}
 	report.Gaps = append(oldGaps, newGaps...)
 	report.Coverage = append(report.Coverage, retrieval.TraceCoverage{Root: root, State: retrieval.TraceCoverageState(current.Status), Analysis: current.Status})
-	clients, coverage, gaps, err := retrieval.CaptureTraceClients(ctx, capture, roots)
+	clients, coverage, gaps, err := retrieval.CaptureTraceClients(ctx, ws.Capture, roots)
 	if err != nil {
 		return current, report, err
 	}

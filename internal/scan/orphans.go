@@ -215,6 +215,9 @@ func orphanCandidates(snap analyze.Snapshot, generated map[string]bool, includeU
 	var candidates []OrphanCandidate
 	exported, unexported := 0, 0
 	for _, symbol := range snap.Symbols {
+		if analyze.LanguageForPath(symbol.Location.Path) != analyze.LanguageGo {
+			continue
+		}
 		if isEntrypointOrBlank(symbol) || symbol.Location.Line <= 0 {
 			continue
 		}

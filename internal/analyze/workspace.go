@@ -45,6 +45,27 @@ func (w Workspace) Snapshot(ctx context.Context, root string) (Snapshot, error) 
 	return w.SnapshotWithConfig(ctx, root, w.SourceConfig(ctx, root))
 }
 
+// Capture builds a live, non-cached snapshot using SourceConfig exclusions
+// so ignored and workspace scratch paths do not exhaust capture budgets.
+func (w Workspace) Capture(ctx context.Context, root string) (Snapshot, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	cfg := w.SourceConfig(ctx, absRoot)
+	snap, err := Capture(ctx, absRoot, cfg)
+	if err != nil {
+		return snap, err
+	}
+	snap.Status.Snapshot = &SnapshotInfo{
+		ID:        SnapshotID(cfg, snap, ManifestFromSnapshot(snap)),
+		Source:    "live",
+		Freshness: "verified_at_start",
+		CheckedAt: time.Now().UTC(),
+	}
+	return snap, nil
+}
+
 func (w Workspace) SnapshotWithMaxBytes(ctx context.Context, root string, maxBytes int64) (Snapshot, error) {
 	cfg := w.SourceConfig(ctx, root)
 	if maxBytes > 0 {

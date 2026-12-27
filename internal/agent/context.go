@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 
 	"github.com/dotcommander/pan/internal/review"
@@ -53,9 +52,3 @@ type ContextTarget struct {
 	Components      []ContextComponent     `json:"components"`
 	Why             []string               `json:"why,omitempty"`
 }
-
-// ContextBuilder builds one bounded context packet.
-type ContextBuilder func(context.Context, review.Document, []review.ReadItem, int) (ContextPacket, error)
-
-// SnapshotVerifier confirms a packet still describes the snapshot.
-type SnapshotVerifier func(context.Context, review.Document) error

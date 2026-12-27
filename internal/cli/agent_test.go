@@ -3,6 +3,9 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -88,5 +91,70 @@ func TestScanDoctorEmitsHealthReport(t *testing.T) {
 		if !bytes.Contains(out.Bytes(), []byte(want)) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestAgentDirectOutcomesFlagAndRejectsStdio(t *testing.T) {
+	t.Parallel()
+	repo := basicGoRepo()
+	outcomes := filepath.Join(t.TempDir(), "outcomes.jsonl")
+
+	var queryOut bytes.Buffer
+	queryDeps := newAgentDeps(`{"jsonrpc":"2.0","id":1,"method":"review/query","params":{"limit":1}}` + "\n")
+	queryDeps.Out = &queryOut
+	if err := cli.Run(context.Background(), []string{"--repo", repo, "agent"}, queryDeps); err != nil {
+		t.Fatalf("agent query failed: %v", err)
+	}
+	var queryResp struct {
+		Result struct {
+			ReportID  string `json:"report_id"`
+			Summaries []struct {
+				EvidenceID string `json:"evidence_id"`
+			} `json:"summaries"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(queryOut.Bytes(), &queryResp); err != nil {
+		t.Fatalf("decode query response %q: %v", queryOut.String(), err)
+	}
+	if queryResp.Result.ReportID == "" || len(queryResp.Result.Summaries) == 0 {
+		t.Fatalf("unexpected query result: %s", queryOut.String())
+	}
+
+	feedbackReq, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "review/feedback",
+		"params": map[string]any{
+			"report_id":    queryResp.Result.ReportID,
+			"evidence_id":  queryResp.Result.Summaries[0].EvidenceID,
+			"verdict":      "confirmed",
+			"files_opened": 1,
+			"tool_calls":   1,
+			"review_ms":    5,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fbOut bytes.Buffer
+	fbDeps := newAgentDeps(string(feedbackReq) + "\n")
+	fbDeps.Out = &fbOut
+	fbDeps.Err = &bytes.Buffer{}
+	if err := cli.Run(context.Background(), []string{"--repo", repo, "agent", "--outcomes", outcomes}, fbDeps); err != nil {
+		t.Fatalf("agent --outcomes failed: %v", err)
+	}
+	if !strings.Contains(fbOut.String(), `"recorded":true`) {
+		t.Fatalf("feedback response = %q, want recorded:true", fbOut.String())
+	}
+	data, err := os.ReadFile(outcomes)
+	if err != nil || !strings.Contains(string(data), `"verdict":"confirmed"`) {
+		t.Fatalf("outcomes file = %q err = %v", string(data), err)
+	}
+
+	stdioDeps := newAgentDeps("")
+	stdioDeps.Out = &bytes.Buffer{}
+	stdioDeps.Err = &bytes.Buffer{}
+	if err := cli.Run(context.Background(), []string{"--repo", repo, "agent", "stdio"}, stdioDeps); err == nil {
+		t.Fatal("expected `pan agent stdio` to fail")
 	}
 }

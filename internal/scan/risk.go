@@ -9,9 +9,6 @@ import (
 	"github.com/dotcommander/pan/internal/sys"
 )
 
-// maxGoModBytes bounds the go.mod read used for package fan-in scoring.
-const maxGoModBytes = 1 << 20
-
 // edgeKindImports is the snapshot edge kind carrying import dependencies.
 const edgeKindImports = "imports"
 

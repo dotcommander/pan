@@ -189,3 +189,93 @@ func TestAgentContextSlicesGoDeclarationAndFitsNeighbors(t *testing.T) {
 		t.Fatalf("expected sibling test component, got %+v", packet.Targets[0].Components)
 	}
 }
+
+func TestAgentContextHandlesUncapturedHygieneRowAndRejectsMissingNonHygiene(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package app\nfunc Ok() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := NewSession(analyze.Workspace{Config: config.Config{MaxFiles: 20, MaxFileBytes: 4096, MaxTotalBytes: 16384, MaxNodes: 50, MaxInstructions: 5, OutputBudget: 4096, CommandTimeout: time.Second}}, root)
+	if _, err := state.AgentStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	doc := review.Document{Schema: review.DocumentSchema, ReportID: "report"}
+
+	hygieneRow := review.ReadItem{
+		EvidenceID: "sha256:" + strings.Repeat("a", 64),
+		Path:       "ignored_local.go",
+		Lane:       review.LaneAlternate,
+		Why:        []string{"hygiene:ignored_source_file"},
+	}
+	packet, err := state.AgentContext(context.Background(), doc, []review.ReadItem{hygieneRow}, 4096)
+	if err != nil {
+		t.Fatalf("expected uncaptured hygiene row to succeed, got %v", err)
+	}
+	if len(packet.Targets) != 1 || packet.Targets[0].Resolution != "not_captured" {
+		t.Fatalf("targets = %+v, want resolution not_captured", packet.Targets)
+	}
+	if !strings.Contains(strings.Join(packet.Omissions, ","), ":source:not_captured") {
+		t.Fatalf("omissions = %v, want source:not_captured marker", packet.Omissions)
+	}
+
+	missingRow := review.ReadItem{
+		EvidenceID: "sha256:" + strings.Repeat("b", 64),
+		Path:       "gone.go",
+		Lane:       review.LaneKept,
+		Why:        []string{"risk:coupling"},
+	}
+	if _, err := state.AgentContext(context.Background(), doc, []review.ReadItem{missingRow}, 4096); !errors.Is(err, ErrStaleEvidence) {
+		t.Fatalf("missing non-hygiene row err = %v, want ErrStaleEvidence", err)
+	}
+}
+
+func TestAgentContextReservesBudgetForSubsequentOmissions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	pad := "// " + strings.Repeat("x", 1800) + "\n"
+	files := map[string]string{
+		"main.go":       "package app\nimport \"example.com/app/dep\"\nfunc Target() { dep.One(); dep.Two() }\n" + pad,
+		"main_test.go":  "package app\nfunc TestTarget() {}\n" + pad,
+		"other_test.go": "package app\nfunc TestOther() {}\n" + pad,
+		"README.md":     "# app\n" + pad,
+		"go.mod":        "module example.com/app\n\ngo 1.25\n",
+		"dep/dep.go":    "package dep\nfunc One() {}\nfunc Two() {}\n" + pad,
+	}
+	for rel, content := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := NewSession(analyze.Workspace{Config: config.Config{MaxFiles: 50, MaxFileBytes: 16384, MaxTotalBytes: 65536, MaxNodes: 100, MaxInstructions: 5, OutputBudget: 4096, CommandTimeout: time.Second}}, root)
+	if _, err := state.AgentStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	row := review.ReadItem{
+		EvidenceID: "sha256:" + strings.Repeat("c", 64),
+		Path:       "main.go",
+		Score:      50,
+		Lane:       review.LaneKept,
+		Why:        []string{"risk:coupling"},
+	}
+	doc := review.Document{Schema: review.DocumentSchema, ReportID: "report"}
+	for _, budget := range []int{4096, 8192} {
+		packet, err := state.AgentContext(context.Background(), doc, []review.ReadItem{row}, budget)
+		if err != nil {
+			t.Fatalf("budget %d failed: %v", budget, err)
+		}
+		if packet.UsedBytes > budget {
+			t.Fatalf("budget %d exceeded: used %d", budget, packet.UsedBytes)
+		}
+		if len(packet.Omissions) == 0 {
+			t.Fatalf("budget %d expected omissions when neighbors cannot fit", budget)
+		}
+	}
+	if _, err := state.AgentContext(context.Background(), doc, []review.ReadItem{row}, 1); !errors.Is(err, ErrContextBudgetTooSmall) {
+		t.Fatalf("budget 1 err = %v, want ErrContextBudgetTooSmall", err)
+	}
+}

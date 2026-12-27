@@ -224,17 +224,6 @@ func addStructuralRisk(rel string, table riskTable, risk *FileRisk, add func(poi
 	}
 }
 
-// addContentRisk scores bounded content patterns and reports whether the
-// read hit the line bound.
-func addContentRisk(ctx context.Context, snap analyze.Snapshot, rel string, patterns []riskPattern, add func(points int, lane, reason string, line int, text string, counted bool)) (bool, error) {
-	lines, truncated, err := readSourceLines(ctx, snap, rel)
-	if err != nil {
-		return false, fmt.Errorf("scan risk source %s: %w", rel, err)
-	}
-	addContentRiskLines(lines, patterns, add)
-	return truncated, nil
-}
-
 func addContentRiskLines(lines []sourceLine, patterns []riskPattern, add func(int, string, string, int, string, bool)) {
 	matches := map[string]int{}
 	for _, line := range lines {

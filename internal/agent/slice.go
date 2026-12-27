@@ -78,7 +78,11 @@ func planContextComponents(ctx context.Context, snap analyze.Snapshot, rows []re
 			})
 			continue
 		}
-		src := sources[row.Path]
+		src, ok := sources[row.Path]
+		if !ok {
+			resolutions[i] = "not_captured"
+			continue
+		}
 		sliced, res := sliceTargetSource(ctx, snap, targetPath, src.Content)
 		resolutions[i] = res
 		plans = append(plans, contextComponentPlan{
@@ -327,33 +331,35 @@ func contextSupportPaths(files []analyze.File, target string) []string {
 	return out
 }
 
-func fitContextComponent(packet ContextPacket, plan contextComponentPlan) ContextPacket {
+func fitContextComponent(packet ContextPacket, plan contextComponentPlan, reserveOmissions []string) ContextPacket {
 	full := cloneContextPacket(packet)
 	full.Targets[plan.targetIdx].Components = append(full.Targets[plan.targetIdx].Components, plan.component)
-	if fitted, ok := contextPacketFits(full); ok {
+	if fitted, ok := contextPacketFitsWithReserve(full, reserveOmissions); ok {
 		return fitted
 	}
 	omission := contextBudgetOmission(plan)
-	if plan.atomic {
-		packet.Omissions = appendUniqueOmission(packet.Omissions, omission)
-		return packet
-	}
-	prefix := largestUTF8ComponentPrefix(packet, plan, omission)
-	if prefix != "" {
-		next := cloneContextPacket(packet)
-		trimmed := plan.component
-		trimmed.Text = prefix
-		next.Targets[plan.targetIdx].Components = append(next.Targets[plan.targetIdx].Components, trimmed)
-		next.Omissions = appendUniqueOmission(next.Omissions, omission)
-		if fitted, ok := contextPacketFits(next); ok {
-			return fitted
+	if !plan.atomic {
+		prefix := largestUTF8ComponentPrefix(packet, plan, omission, reserveOmissions)
+		if prefix != "" {
+			next := cloneContextPacket(packet)
+			trimmed := plan.component
+			trimmed.Text = prefix
+			next.Targets[plan.targetIdx].Components = append(next.Targets[plan.targetIdx].Components, trimmed)
+			next.Omissions = appendUniqueOmission(next.Omissions, omission)
+			if fitted, ok := contextPacketFitsWithReserve(next, reserveOmissions); ok {
+				return fitted
+			}
 		}
 	}
-	packet.Omissions = appendUniqueOmission(packet.Omissions, omission)
+	withOmission := cloneContextPacket(packet)
+	withOmission.Omissions = appendUniqueOmission(withOmission.Omissions, omission)
+	if fitted, ok := contextPacketFits(withOmission); ok {
+		return fitted
+	}
 	return packet
 }
 
-func largestUTF8ComponentPrefix(packet ContextPacket, plan contextComponentPlan, omission string) string {
+func largestUTF8ComponentPrefix(packet ContextPacket, plan contextComponentPlan, omission string, reserveOmissions []string) string {
 	text := plan.component.Text
 	if text == "" {
 		return ""
@@ -373,13 +379,27 @@ func largestUTF8ComponentPrefix(packet ContextPacket, plan contextComponentPlan,
 		trimmed.Text = text[:boundaries[mid]]
 		candidate.Targets[plan.targetIdx].Components = append(candidate.Targets[plan.targetIdx].Components, trimmed)
 		candidate.Omissions = appendUniqueOmission(candidate.Omissions, omission)
-		if _, ok := contextPacketFits(candidate); ok {
+		if _, ok := contextPacketFitsWithReserve(candidate, reserveOmissions); ok {
 			low = mid
 		} else {
 			high = mid - 1
 		}
 	}
 	return text[:boundaries[low]]
+}
+
+func contextPacketFitsWithReserve(packet ContextPacket, reserveOmissions []string) (ContextPacket, bool) {
+	if len(reserveOmissions) == 0 {
+		return contextPacketFits(packet)
+	}
+	probe := cloneContextPacket(packet)
+	for _, item := range reserveOmissions {
+		probe.Omissions = appendUniqueOmission(probe.Omissions, item)
+	}
+	if _, ok := contextPacketFits(probe); !ok {
+		return ContextPacket{}, false
+	}
+	return contextPacketFits(packet)
 }
 
 func contextPacketFits(packet ContextPacket) (ContextPacket, bool) {

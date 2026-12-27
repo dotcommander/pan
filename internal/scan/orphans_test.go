@@ -120,3 +120,36 @@ func FuzzHelper() {}
 		t.Fatalf("zero_refs = %v, want [deadHelper Use]", names)
 	}
 }
+
+func TestOrphansSkipsNonGoSymbols(t *testing.T) {
+	t.Parallel()
+	snap := analyze.Snapshot{
+		SchemaVersion: analyze.SchemaVersion,
+		Status:        analyze.Status{Complete: true},
+		Files: []analyze.File{
+			{Path: "Formula/pan.rb", Language: analyze.LanguageForPath("Formula/pan.rb")},
+			{Path: "sample.go", Language: analyze.LanguageGo},
+		},
+		Captured: map[string][]byte{
+			"Formula/pan.rb": []byte("class Pan < Formula\n  def install\n  end\nend\n"),
+			"sample.go":      []byte("package sample\nfunc deadGo() {}\n"),
+		},
+		Symbols: []analyze.Symbol{
+			{Name: "install", Kind: "function", Exported: false, Location: analyze.Location{Path: "Formula/pan.rb", Line: 2}},
+			{Name: "deadGo", Kind: "function", Exported: false, Package: "sample", Location: analyze.Location{Path: "sample.go", Line: 2}},
+		},
+	}
+	report, err := OrphansWithOptions(context.Background(), snap, OrphanOptions{IncludeUnexported: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Exported != 0 || report.Unexported != 1 {
+		t.Fatalf("counts = exported:%d unexported:%d, want 0/1", report.Exported, report.Unexported)
+	}
+	if len(report.ZeroRefs) != 1 || report.ZeroRefs[0].File != "sample.go" || report.ZeroRefs[0].Name != "deadGo" {
+		t.Fatalf("zero_refs = %+v, want only sample.go deadGo", report.ZeroRefs)
+	}
+	if len(report.TestOnlyRefs) != 0 {
+		t.Fatalf("test_only_refs = %+v, want empty", report.TestOnlyRefs)
+	}
+}

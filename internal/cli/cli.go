@@ -34,7 +34,6 @@ const binaryVersion = "v0.16.0"
 const (
 	formatJSON     = "json"
 	outputKey      = "output"
-	formatKey      = "format"
 	homeCommand    = "home"
 	doctorCommand  = "doctor"
 	versionCommand = "version"

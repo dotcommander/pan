@@ -53,20 +53,7 @@ func NewSession(ws analyze.Workspace, root string, traceClients ...string) *Agen
 }
 
 func (a *AgentServeState) AgentReviewTrace(ctx context.Context, selector, intent string) (any, error) {
-	capture := func(ctx context.Context, target string) (analyze.Snapshot, error) {
-		snap, err := analyze.Capture(ctx, target, a.ws.Config)
-		if err != nil {
-			return snap, err
-		}
-		snap.Status.Snapshot = &analyze.SnapshotInfo{
-			ID:        analyze.SnapshotID(a.ws.Config, snap, analyze.ManifestFromSnapshot(snap)),
-			Source:    "live",
-			Freshness: "verified_at_start",
-			CheckedAt: time.Now().UTC(),
-		}
-		return snap, nil
-	}
-	snap, report, err := retrieval.TraceMultiRoot(ctx, capture, a.root, selector, intent, a.traceClients)
+	snap, report, err := retrieval.TraceMultiRoot(ctx, a.ws.Capture, a.root, selector, intent, a.traceClients)
 	if err != nil {
 		return nil, err
 	}

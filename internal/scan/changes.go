@@ -175,45 +175,6 @@ type changeCommit struct {
 	files   []numstatFile
 }
 
-// gitChangeLog is retained for existing tests verifying the literal log bound
-// and format pairing.
-func gitChangeLog(ctx context.Context, root string) (string, error) {
-	return readGitBounded(
-		ctx, root, maxGitOutputBytes,
-		"-c", "core.quotepath=off",
-		"log",
-		changeLogWalkBound,
-		"--name-only",
-		"--no-renames",
-		"--relative",
-		changeLogFormat,
-		"--", ".",
-	)
-}
-
-// parseChangeLog splits the name-only git log stream into commit records.
-func parseChangeLog(out string) []changeCommit {
-	var commits []changeCommit
-	current := -1
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
-			current = -1
-			continue
-		}
-		if hash, rest, found := strings.Cut(line, string(commitFieldSep)); found && hashPattern.MatchString(hash) {
-			date, subject, _ := strings.Cut(rest, string(commitFieldSep))
-			commits = append(commits, changeCommit{hash: hash, when: commitTime(date), subject: subject})
-			current = len(commits) - 1
-			continue
-		}
-		if current >= 0 {
-			commits[current].files = append(commits[current].files, numstatFile{path: line})
-		}
-	}
-	return commits
-}
-
 // commitTime parses one ISO 8601 committer date; an unparseable date maps
 // to the zero time, which commitsWithinWindow keeps rather than dropping
 // evidence on a format surprise.

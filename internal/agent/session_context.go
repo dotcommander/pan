@@ -109,6 +109,15 @@ func agentSourcesFingerprint(sources map[string]agentSource) string {
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
+func isUncapturedHygieneRow(row review.ReadItem) bool {
+	for _, why := range row.Why {
+		if why == "hygiene:ignored_source_file" || why == "hygiene:untracked_source_file" {
+			return true
+		}
+	}
+	return false
+}
+
 // AgentContext builds a bounded, AST-sliced, neighbor-aware packet carrying
 // deterministic actionability and proof obligations for each selected target.
 // Published maps and their values are immutable once published under a.mu.
@@ -127,7 +136,7 @@ func (a *AgentServeState) AgentContext(ctx context.Context, doc review.Document,
 		if err := ctx.Err(); err != nil {
 			return ContextPacket{}, err
 		}
-		if _, ok := sources[row.Path]; !ok && !redacted[row.Path] {
+		if _, ok := sources[row.Path]; !ok && !redacted[row.Path] && !isUncapturedHygieneRow(row) {
 			return ContextPacket{}, ErrStaleEvidence
 		}
 	}
@@ -147,6 +156,9 @@ func (a *AgentServeState) AgentContext(ctx context.Context, doc review.Document,
 		if err != nil {
 			return ContextPacket{}, err
 		}
+		if resolutions[i] == "not_captured" {
+			packet.Omissions = appendUniqueOmission(packet.Omissions, "target:"+contextTargetID(row)+":source:not_captured")
+		}
 		packet.Targets[i] = ContextTarget{
 			EvidenceID:      row.EvidenceID,
 			Path:            row.Path,
@@ -162,11 +174,15 @@ func (a *AgentServeState) AgentContext(ctx context.Context, doc review.Document,
 	if _, ok := contextPacketFits(packet); !ok {
 		return ContextPacket{}, ErrContextBudgetTooSmall
 	}
-	for _, plan := range plans {
+	for idx, plan := range plans {
 		if err := ctx.Err(); err != nil {
 			return ContextPacket{}, err
 		}
-		packet = fitContextComponent(packet, plan)
+		remaining := make([]string, 0, len(plans)-idx-1)
+		for _, future := range plans[idx+1:] {
+			remaining = append(remaining, contextBudgetOmission(future))
+		}
+		packet = fitContextComponent(packet, plan, remaining)
 	}
 	converged, err := convergeContextPacketSize(packet)
 	if err != nil || converged.UsedBytes > budget {

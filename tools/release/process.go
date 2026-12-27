@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -46,19 +45,6 @@ func (p *process) captureStatus(ctx context.Context, dir string, env map[string]
 		return string(output), exitErr.ExitCode(), nil
 	}
 	return string(output), -1, fmt.Errorf("start %s: %w", commandString(name, args), err)
-}
-
-func (p *process) captureBytes(ctx context.Context, dir string, env map[string]string, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = commandEnv(env)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w: %s", commandString(name, args), err, strings.TrimSpace(stderr.String()))
-	}
-	return output, nil
 }
 
 func (p *process) stream(ctx context.Context, dir string, env map[string]string, name string, args ...string) error {

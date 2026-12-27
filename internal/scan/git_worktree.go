@@ -741,51 +741,9 @@ func joinOrNone(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-func runGit(path string, args ...string) CommandResult {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).runGit(path, args...)
-}
-
-func gitText(path string, args ...string) string {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).gitText(path, args...)
-}
-
 func defaultBranch(path string) string {
 	rules := config.Default().OutgoingGit
 	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
 	defer cancel()
 	return (inspector{ctx: ctx, rules: rules}).defaultBranch(path)
-}
-
-func verifyCommit(path, ref string) string {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).verifyCommit(path, ref)
-}
-
-func nameOnly(path, diffRange string, maxItems int) ([]string, bool, string) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).nameOnly(path, diffRange, maxItems)
-}
-
-func fileSize(root, relative string) (int64, bool) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).fileSize(root, relative)
-}
-
-func secretFindings(root, diffRange string, untracked []string, maxItems int) ([]map[string]any, []string) {
-	rules := config.Default().OutgoingGit
-	ctx, cancel := context.WithTimeout(context.Background(), rules.Timeout)
-	defer cancel()
-	return (inspector{ctx: ctx, rules: rules}).secretFindings(root, diffRange, untracked, maxItems)
 }

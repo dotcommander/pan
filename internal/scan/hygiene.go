@@ -131,12 +131,6 @@ func gitIgnoredPaths(ctx context.Context, root string) ([]string, error) {
 	return gitOutputLines(ctx, root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
 }
 
-// IgnoredPaths returns Git's authoritative ignored-path inventory so callers
-// can keep workspace artifacts outside bounded source-analysis budgets.
-func IgnoredPaths(ctx context.Context, root string) ([]string, error) {
-	return gitIgnoredPaths(ctx, root)
-}
-
 // gitOutputLines runs one read-only Git command and splits its NUL-terminated
 // output. readGitBounded owns the shared subprocess and byte bound.
 func gitOutputLines(ctx context.Context, root string, args ...string) ([]string, error) {
@@ -159,10 +153,15 @@ func isSourcePath(path string) bool {
 	return analyze.LanguageForPath(path) != "unknown"
 }
 
+func isWorkspaceScratchPath(p string) bool {
+	clean := filepath.ToSlash(filepath.Clean(p))
+	return clean == ".work" || strings.HasPrefix(clean, ".work/")
+}
+
 func sourcePaths(paths []string) []string {
 	var out []string
 	for _, p := range paths {
-		if isSourcePath(p) {
+		if isSourcePath(p) && !isWorkspaceScratchPath(p) {
 			out = append(out, filepath.ToSlash(p))
 		}
 	}

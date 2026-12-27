@@ -10,7 +10,7 @@ import (
 
 // AgentCmd serves the NDJSON JSON-RPC 2.0 protocol over stdio.
 type AgentCmd struct {
-	Serve AgentServeCmd `cmd:"" default:"1" help:"JSON-RPC 2.0 NDJSON service over stdio."`
+	Serve AgentServeCmd `cmd:"" default:"withargs" help:"JSON-RPC 2.0 NDJSON service over stdio."`
 }
 
 // AgentServeCmd is `pan agent [serve]`.
