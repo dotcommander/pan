@@ -2,6 +2,8 @@
 
 Pan helps developers and coding agents find the code to read before a change. Describe a task to find related files. For a Go function, Pan can also show which functions call it and which tests use it.
 
+Pan is strictly local, read-only, and offline. It does not contact external providers or modify target repositories.
+
 ## Install Pan
 
 To install Pan with Homebrew, run this command.
@@ -10,7 +12,7 @@ To install Pan with Homebrew, run this command.
 brew install dotcommander/tap/pan
 ```
 
-To build Pan from source, use Go 1.26 or later and a C toolchain. Run `just build` in the Pan repository. Use `./pan` in the examples if you build Pan from source.
+To build Pan from source, use Go 1.25 or later and a C toolchain. Run `just build` in the Pan repository. Use `./pan` in the examples if you build Pan from source.
 
 ## Find the files for a task
 
@@ -40,9 +42,10 @@ If Pan finds a caller or a test, it shows the file and line. Read each line that
 | --- | --- |
 | Count files by language. | `pan scan overview` |
 | Find where the code starts and how its parts connect. | `pan scan structure` |
-| Save a code map that you can open offline. | `pan context map --map-format html --output map.html` |
+| Render a token-budgeted code map. | `pan context map --tokens 1024` |
 | Find frontend requests that a change to a backend route could affect. | `pan review http --base HEAD --client ../frontend` |
-| List the operations that a coding agent can request. | `pan agent schema` |
+| List all CLI commands. | `pan commands` |
+| Discover JSON-RPC methods for a coding agent. | `printf '{"jsonrpc":"2.0","id":1,"method":"pan/methods"}\n' \| pan agent` |
 
 ## Check a missing result
 
@@ -57,15 +60,9 @@ Check these fields before you decide that a file, a caller, or a test is missing
 - `analysis.limits` lists the limits that Pan reached during the scan.
 - `analysis.skipped` lists the paths that Pan skipped.
 
-## Import history from SQLite
-
-Starting with version 0.13.0, Pan reads history for `pan improve` only from JSONL files. If your history is in SQLite, run the importer before you use `pan improve`. If your history is already in JSONL, you can use it directly.
-
-[Follow the instructions for the history importer](tools/history-import/README.md).
-
 ## Guides
 
 - For function calls, changes, and incomplete results, see [Inspect a repository](docs/inspect-a-repository.md)
-- For requests through standard input and replies through standard output, see [Connect a coding agent](docs/agent-protocols.md)
-- For file exclusions, cleanup previews, backups, and provider access, see [Configuration and guardrails](docs/configuration-and-guardrails.md)
-- For report imports, benchmarks, and JSON formats, see [All documentation](docs/index.md)
+- For JSON-RPC 2.0 sessions over standard input and output, see [Connect a coding agent](docs/agent-protocols.md)
+- For configuration inspection and path exclusions, see [Configuration and guardrails](docs/configuration-and-guardrails.md)
+- For benchmarks and JSON formats, see [All documentation](docs/index.md)

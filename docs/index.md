@@ -8,10 +8,8 @@ For installation and a first query, start with the [README](../README.md#install
 | Find a caller and test before changing a Go function | [Trace a function](inspect-a-repository.md#trace-a-function-before-editing) |
 | Check a backend route change against frontend requests | [Cross-repository HTTP review](inspect-a-repository.md#review-an-http-change-across-repositories) |
 | Understand a missing result | [Interpret incomplete evidence](inspect-a-repository.md#interpret-incomplete-evidence) |
-| Use Pan from a coding agent | [Protocols and example requests](agent-protocols.md) |
-| Set exclusions, preview cleanup, or configure a provider | [Configuration and guardrails](configuration-and-guardrails.md) |
-| Use an existing Repomix capture | [Compact a capture](inspect-a-repository.md#compact-a-repomix-capture) |
-| Import ast-grep, jscpd, or SCIP output | [Supported report formats](import-tool-reports.md) and [runnable examples](../examples/tool-inputs/README.md) |
+| Use Pan from a coding agent | [JSON-RPC protocol and examples](agent-protocols.md) |
+| Inspect configuration or exclude paths | [Configuration and guardrails](configuration-and-guardrails.md) |
 | Read a review report from code | [Review report JSON](review-report-format.md) |
 | Measure how well Pan finds relevant files | [Retrieval benchmarks](retrieval-benchmark.md) |
 

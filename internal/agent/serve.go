@@ -24,10 +24,13 @@ const ServeJSONRPC = "2.0"
 // analysis; none contacts a provider or mutates the target repository.
 const (
 	MethodStatus         = "pan/status"
+	MethodMethods        = "pan/methods"
 	MethodOverview       = "pan/overview"
 	MethodReport         = "pan/report"
 	MethodSymbols        = "pan/symbols"
 	MethodSnapshotStatus = "snapshot/status"
+	MethodContextBrief   = "context/brief"
+	MethodFileImpact     = "file/impact"
 	MethodMapRender      = "map/render"
 	MethodMapStatus      = "map/status"
 	MethodSymbolFind     = "symbol/find"
@@ -43,7 +46,7 @@ const (
 // canonical order. It is a function so the protocol owns no mutable
 // package state.
 func ServeMethodNames() []string {
-	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodReviewTrace, MethodReviewQuery, MethodReviewContext, MethodReviewFeedback, MethodStatus, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
+	return []string{MethodMapRender, MethodMapStatus, MethodSymbolFind, MethodFileExplain, MethodFileContext, MethodFileImpact, MethodContextBrief, MethodReviewTrace, MethodReviewQuery, MethodReviewContext, MethodReviewFeedback, MethodStatus, MethodMethods, MethodSnapshotStatus, MethodOverview, MethodReport, MethodSymbols}
 }
 
 // pan/symbols parameter bounds.
@@ -130,6 +133,13 @@ type ServeBackend interface {
 type ReviewSessionBackend interface {
 	AgentContext(ctx context.Context, doc review.Document, rows []review.ReadItem, budget int) (ContextPacket, error)
 	AgentVerify(ctx context.Context, doc review.Document) error
+}
+
+// ContextSessionBackend supplies orientation brief and file blast-radius
+// queries for context/brief and file/impact.
+type ContextSessionBackend interface {
+	AgentContextBrief(ctx context.Context, intent string, budget int) (any, error)
+	AgentFileImpact(ctx context.Context, path string) (any, error)
 }
 
 // serveRequest is one decoded JSON-RPC request. Fields retains the raw
@@ -349,6 +359,54 @@ func answer(ctx context.Context, output io.Writer, req serveRequest, backend Ser
 			return writeServeBackendError(output, req, err)
 		}
 		result = summary
+	case MethodMethods:
+		if failure := decodePanMapParams(req.Params, &struct{}{}); failure != nil {
+			return writeServeError(output, req.ID, failure.code, failure.message)
+		}
+		result = map[string]any{
+			"jsonrpc": ServeJSONRPC,
+			"methods": ServeMethodNames(),
+		}
+	case MethodContextBrief:
+		var p struct {
+			Intent string `json:"intent"`
+			Budget int    `json:"budget"`
+		}
+		if failure := decodePanMapParams(req.Params, &p); failure != nil {
+			return writeServeError(output, req.ID, failure.code, failure.message)
+		}
+		if p.Budget < 0 {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, "budget must not be negative")
+		}
+		cb, ok := backend.(ContextSessionBackend)
+		if !ok {
+			return writeServeError(output, req.ID, ServeCodeMethodNotFound, "method not found: "+req.Method)
+		}
+		brief, err := cb.AgentContextBrief(ctx, p.Intent, p.Budget)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		result = brief
+	case MethodFileImpact:
+		var p struct {
+			Path string `json:"path"`
+		}
+		if failure := decodePanMapParams(req.Params, &p); failure != nil {
+			return writeServeError(output, req.ID, failure.code, failure.message)
+		}
+		target := strings.TrimSpace(p.Path)
+		if target == "" {
+			return writeServeError(output, req.ID, ServeCodeInvalidParams, "path must not be empty")
+		}
+		cb, ok := backend.(ContextSessionBackend)
+		if !ok {
+			return writeServeError(output, req.ID, ServeCodeMethodNotFound, "method not found: "+req.Method)
+		}
+		impact, err := cb.AgentFileImpact(ctx, target)
+		if err != nil {
+			return writeServeBackendError(output, req, err)
+		}
+		result = impact
 	case MethodSnapshotStatus:
 		if failure := decodePanMapParams(req.Params, &struct{}{}); failure != nil {
 			return writeServeError(output, req.ID, failure.code, failure.message)

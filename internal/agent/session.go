@@ -286,3 +286,38 @@ func (a *AgentServeState) AgentReport(ctx context.Context) (review.Document, err
 	}
 	return review.NewDocument(0, report), nil
 }
+
+// ContextBriefResult is the compact snake_case context/brief JSON-RPC payload
+// without the full embedded snapshot.
+type ContextBriefResult struct {
+	Entries      []retrieval.BriefEntry       `json:"entries"`
+	Coverage     retrieval.BriefCoverage      `json:"coverage"`
+	Budget       retrieval.BriefBudget        `json:"budget"`
+	Map          codemap.Result               `json:"map"`
+	NextCommands []retrieval.BriefNextCommand `json:"next_commands,omitempty"`
+}
+
+// AgentContextBrief answers context/brief using the session snapshot.
+func (a *AgentServeState) AgentContextBrief(ctx context.Context, intent string, budget int) (any, error) {
+	snap, err := a.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	brief := retrieval.BuildBrief(snap, a.ws.Config, intent, budget)
+	return ContextBriefResult{
+		Entries:      brief.Entries,
+		Coverage:     brief.Coverage,
+		Budget:       brief.Budget,
+		Map:          brief.Map,
+		NextCommands: brief.NextCommands,
+	}, nil
+}
+
+// AgentFileImpact answers file/impact using the session snapshot.
+func (a *AgentServeState) AgentFileImpact(ctx context.Context, path string) (any, error) {
+	snap, err := a.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return retrieval.BuildContextImpact(ctx, snap, path)
+}

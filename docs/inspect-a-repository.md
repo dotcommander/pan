@@ -22,9 +22,7 @@ Read `result` for file, symbol, edge, and language counts. Read `analysis` for t
 | A starting point for a review | `pan scan risks` | Files ranked for closer inspection. |
 | A set of changes to review | `pan scan diff` | Added, removed, moved, and changed symbols in the working tree. |
 | An unfamiliar architecture | `pan scan structure` | Entry points, boundaries, and dependency edges. |
-| A repository to browse visually | `pan context map --map-format html --output map.html` | An HTML file you can open offline. |
-
-Use `pan scan checks --list` to discover built-in checks. For example, `pan scan checks --check skill-contract path/to/skill` checks a skill file or directory and reports its findings.
+| A repository to browse visually | `pan context map --tokens 1024` | A ranked, token-budgeted repository map. |
 
 ## Trace a function before editing
 
@@ -85,25 +83,6 @@ remain outside exact match evidence.
 
 Check `analysis.complete`, `analysis.limits`, and `analysis.skipped` to see which source Pan captured. An excluded file, a size limit, or an unresolved call can explain a missing result. Then check how the command resolved and selected its results.
 
-- **Go calls.** A confirmed `target` identifies a captured, type-resolved declaration. Interface dispatch and calls without a resolved target can remain lexical. Use `pan context find SymbolName` to disambiguate a name before using `flow calls` or `flow impact`. Both show direct edges even when you pass `--depth`. Use `review trace` to follow calls across multiple hops.
+- **Go calls.** A confirmed `target` identifies a captured, type-resolved declaration. Interface dispatch and calls without a resolved target can remain lexical. Use `pan context find SymbolName` to disambiguate a name before using `flow calls` or `flow callers`. Both show direct edges even when you pass `--depth`. Use `review trace` to follow calls across multiple hops.
 - **Python and TypeScript-family imports.** A supported named import becomes an edge when Pan can match it uniquely. Use `pan --format json scan graph` to see unresolved references, reasons, the total count, and any truncation.
 - **Task budgets.** `context task` tries to cover distinct matched terms before filling remaining slots by rank. It records omitted excerpts and estimates tokens as one per four encoded JSON bytes, rounded up. For a fuller `context brief`, use `--detail evidence` and adjust its byte `--budget`.
-
-## Compact a Repomix capture
-
-For supplied inputs and runnable file/stdin/artifact examples without Repomix installed, see [tool-input examples](../examples/tool-inputs/README.md).
-
-`context pack` accepts a captured inventory without analyzing a source directory:
-
-```bash
-repomix --compress --style json --output captured.json
-pan context pack captured.json > compact.json
-cat captured.json | pan context pack - > compact.json
-pan --artifact compact.json context pack captured.json
-```
-
-XML input requires `repomix --style xml --parsable-style`; default Repomix XML can contain unescaped source and multiple outer sections, and is rejected with a corrective error. Input is limited to 64 MiB, decoded file content to 64 MiB total and 16 MiB per file, 100,000 files, 4,096 bytes per path, 128 nesting levels, and 256 MiB rendered output. Malformed envelopes, duplicate paths/keys, unsafe paths, XML namespaces/directives and unknown outer fields fail before output. Paths inside a capture never trigger filesystem reads or extraction.
-
-The `pan-pack/v1` JSON output keeps every captured path sorted. Each `files` entry has either a `content` string (including empty strings) or an integer `ref` resolving to `shared[ref]`. Exact whole-content sharing is used only when it reduces the complete encoded output. Complete JSON file bodies are compacted lexically; number spelling, key order, duplicate body keys and string escapes remain intact. Other content stays unchanged. `fidelity.json_compacted` names changed bodies; excessively nested bodies stay unchanged and are named in `json_depth_skipped`.
-
-`input.sha256` identifies the exact input bytes. `coverage` guarantees the captured inventory only: original repository coverage and exclusions remain unknown. Compression, missing bodies and source-line identity cannot be recovered from a Repomix capture. `metadata` retains header, instruction, git and summary-note content as inert data (XML metadata is preserved as XML strings); those instructions are never executed. `fidelity.omitted_envelope` records removal of generated formatting guidance and the redundant directory tree. Savings depend on the capture; no file is silently dropped to meet a budget. This format remains separate from source snapshots and call-graph analysis.

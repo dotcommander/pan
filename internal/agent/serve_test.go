@@ -6,10 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dotcommander/pan/internal/analyze"
+	"github.com/dotcommander/pan/internal/config"
 	"github.com/dotcommander/pan/internal/eval"
 	"github.com/dotcommander/pan/internal/review"
 	"github.com/dotcommander/pan/internal/scan"
@@ -265,5 +269,63 @@ func TestRunServeReviewQueryContextAndFeedback(t *testing.T) {
 	}
 	if !strings.Contains(disabledOut.String(), `"code":-32000`) || !strings.Contains(disabledOut.String(), "feedback ledger disabled") {
 		t.Fatalf("expected disabled feedback error, got %s", disabledOut.String())
+	}
+}
+
+func TestRunServeMethodsBriefAndImpact(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package app\nfunc Handle() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app_test.go"), []byte("package app\nfunc TestHandle() { Handle() }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{MaxFiles: 20, MaxFileBytes: 4096, MaxTotalBytes: 16384, MaxNodes: 50, MaxInstructions: 5, OutputBudget: 4096, CommandTimeout: time.Second}
+	state := NewSession(analyze.Workspace{Config: cfg, LiveOnly: true}, root)
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"pan/methods"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"context/brief","params":{"intent":"handle request","budget":4000}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"file/impact","params":{"path":"app.go"}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"context/brief","params":{"intent":"bad","budget":-1}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"file/impact","params":{"path":"   "}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"snapshot/status"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := RunServe(context.Background(), bufio.NewReader(strings.NewReader(input)), &out, state); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("want 6 responses, got %d:\n%s", len(lines), out.String())
+	}
+	for _, want := range []string{`"pan/methods"`, `"context/brief"`, `"file/impact"`, `"review/trace"`} {
+		if !strings.Contains(lines[0], want) {
+			t.Fatalf("pan/methods missing %s: %s", want, lines[0])
+		}
+	}
+	if !strings.Contains(lines[1], `"result":`) || !strings.Contains(lines[1], `"app.go"`) {
+		t.Fatalf("context/brief response: %s", lines[1])
+	}
+	for _, want := range []string{`"entries":`, `"coverage":`, `"budget":`, `"map":`} {
+		if !strings.Contains(lines[1], want) {
+			t.Fatalf("context/brief missing %s: %s", want, lines[1])
+		}
+	}
+	if strings.Contains(lines[1], `"Snapshot":`) || strings.Contains(lines[1], `"snapshot":`) {
+		t.Fatalf("context/brief must omit raw snapshot: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `"result":`) || !strings.Contains(lines[2], `"app_test.go"`) {
+		t.Fatalf("file/impact response: %s", lines[2])
+	}
+	if !strings.Contains(lines[3], `"code":-32602`) || !strings.Contains(lines[3], "budget must not be negative") {
+		t.Fatalf("negative budget response: %s", lines[3])
+	}
+	if !strings.Contains(lines[4], `"code":-32602`) || !strings.Contains(lines[4], "path must not be empty") {
+		t.Fatalf("empty path response: %s", lines[4])
+	}
+	if !strings.Contains(lines[5], `"rebuilds":1`) {
+		t.Fatalf("expected single snapshot build across session, got: %s", lines[5])
 	}
 }
